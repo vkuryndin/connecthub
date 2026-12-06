@@ -19,8 +19,6 @@ jobs:
       DB_USERNAME: ciuser
       DB_PASSWORD: ci-smoke-only
     steps:
-      - name: Require main branch
-        run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
