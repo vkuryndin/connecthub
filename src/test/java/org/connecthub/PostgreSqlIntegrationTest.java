@@ -1,9 +1,12 @@
 package org.connecthub;
 
+import io.swagger.v3.oas.models.OpenAPI;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.actuate.info.InfoEndpoint;
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,9 +21,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
@@ -49,6 +54,25 @@ class PostgreSqlIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private BuildProperties buildProperties;
+
+    @Autowired
+    private OpenAPI openAPI;
+
+    @Autowired
+    private InfoEndpoint infoEndpoint;
+
+    @Test
+    void exposesConsistentBuildAndApiVersion() {
+        String expectedVersion = buildProperties.getVersion();
+        assertNotNull(expectedVersion);
+        assertEquals(expectedVersion, openAPI.getInfo().getVersion());
+        Map<?, ?> build = (Map<?, ?>) infoEndpoint.info().get("build");
+        assertNotNull(build);
+        assertEquals(expectedVersion, build.get("version"));
+    }
 
     @Test
     void connectsToPostgreSql19() {
@@ -80,6 +104,7 @@ class PostgreSqlIntegrationTest {
         JSONObject details = body.getJSONObject("components")
                 .getJSONObject("runtimeInfo").getJSONObject("details");
         assertEquals("connecthub", details.getString("application"));
+        assertEquals(buildProperties.getVersion(), details.getString("version"));
         JSONObject runtime = details.getJSONObject("runtime");
         assertEquals("test", runtime.getString("environment"));
         assertFalse(runtime.getString("hostname").isBlank());

@@ -3,6 +3,7 @@ package org.connecthub.common;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -29,13 +30,16 @@ public class EnvironmentHealthIndicator implements HealthIndicator {
     private final JdbcTemplate jdbcTemplate;
     private final String applicationName;
     private final String runEnvironment;
+    private final String applicationVersion;
 
     public EnvironmentHealthIndicator(JdbcTemplate jdbcTemplate,
                                       @Value("${spring.application.name:connecthub}") String applicationName,
-                                      @Value("${APP_ENV:local}") String runEnvironment) {
+                                      @Value("${APP_ENV:local}") String runEnvironment,
+                                      BuildProperties buildProperties) {
         this.jdbcTemplate = jdbcTemplate;
         this.applicationName = applicationName;
         this.runEnvironment = runEnvironment;
+        this.applicationVersion = buildProperties.getVersion();
     }
 
     @Override
@@ -53,12 +57,14 @@ public class EnvironmentHealthIndicator implements HealthIndicator {
             Map<String, Object> database = jdbcTemplate.queryForMap(DATABASE_QUERY);
             return Health.up()
                     .withDetail("application", applicationName)
+                    .withDetail("version", applicationVersion)
                     .withDetail("runtime", runtime)
                     .withDetail("database", database)
                     .build();
         } catch (DataAccessException ex) {
             return Health.down()
                     .withDetail("application", applicationName)
+                    .withDetail("version", applicationVersion)
                     .withDetail("runtime", runtime)
                     .withDetail("database", Map.of("status", "DOWN"))
                     .build();

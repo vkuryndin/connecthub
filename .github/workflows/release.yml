@@ -59,11 +59,12 @@ jobs:
               && printf '%s' "$body" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("status") == "UP" else 1)' 2>/dev/null; then
               echo 'ConnectHub health: UP'
               curl -fsS --max-time 10 http://127.0.0.1:18080/actuator/health/environment | python3 -c '
-          import json, sys
+          import json, os, sys
           body = json.load(sys.stdin)
           assert body["status"] == "UP"
           details = body["components"]["runtimeInfo"]["details"]
           assert details["application"] == "connecthub"
+          assert details["version"] == os.environ["APP_VERSION"]
           runtime = details["runtime"]
           assert runtime["environment"] == "ci"
           assert runtime["hostname"] and runtime["ipAddresses"]
