@@ -75,4 +75,15 @@ class UserControllerTest {
 
         verify(users).updateOwnProfile("dana", request);
     }
+
+    @Test
+    void returnsProfileOfAuthenticatedUser() throws Exception {
+        when(users.getOwnProfile("dana"))
+                .thenReturn(new UserProfile(42L, "dana", "Dana Smith", "Hello!"));
+
+        mvc.perform(get("/api/users/me").principal(() -> "dana"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(42))
+                .andExpect(jsonPath("$.username").value("dana"));
+    }
 }

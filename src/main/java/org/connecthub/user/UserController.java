@@ -43,4 +43,14 @@ public class UserController {
 
         return users.updateOwnProfile(principal.getName(), request);
     }
+
+    @GetMapping("/me")
+    public UserProfile getOwnProfile(Principal principal) {
+        if (principal == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+
+        return users.getOwnProfile(principal.getName());
+    }
 }

@@ -69,4 +69,13 @@ public class UserService {
         return new UserProfile(
                 user.getId(), user.getUsername(), user.getDisplayName(), user.getBio());
     }
+
+    public UserProfile getOwnProfile(String username) {
+        User user = users.findByUsername(username.toLowerCase(Locale.ROOT))
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED, "Unknown authenticated user"));
+
+        return new UserProfile(
+                user.getId(), user.getUsername(), user.getDisplayName(), user.getBio());
+    }
 }
