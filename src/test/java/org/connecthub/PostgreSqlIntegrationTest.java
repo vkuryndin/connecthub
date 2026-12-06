@@ -1,6 +1,15 @@
 package org.connecthub;
 
 import io.swagger.v3.oas.models.OpenAPI;
+import org.connecthub.user.ReferralRegistration;
+import org.connecthub.user.UserApi;
+import org.connecthub.user.UserRepository;
+import org.connecthub.user.UserService;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.server.ResponseStatusException;
+
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -27,6 +36,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
 
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
 @Testcontainers
@@ -48,6 +64,15 @@ class PostgreSqlIntegrationTest {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
+
+    @Autowired
+    private UserService userService;
+
+    @Autowired
+    private UserRepository users;
+
+    @MockitoBean
+    private ReferralRegistration referrals;
 
     @LocalServerPort
     private int port;
@@ -115,5 +140,44 @@ class PostgreSqlIntegrationTest {
         assertFalse(database.getString("server_address").isBlank());
         assertEquals(5432, database.getInt("server_port"));
         assertFalse(response.body().contains("testpassword"));
+    }
+
+
+    @Test
+    void registersAndUpdatesAUserAndFindsTheProfile() {
+        var account = userService.register(new UserApi.Registration(
+                "Alice", "Alice@example.test", "example-pass", " Alice ", null));
+
+        assertEquals("alice", account.username());
+        assertEquals("alice@example.test", account.email());
+        assertTrue(PasswordEncoderFactories.createDelegatingPasswordEncoder()
+                .matches("example-pass", users.findById(account.id()).orElseThrow().getPasswordHash()));
+
+        var updated = userService.updateOwnProfile("ALICE", new UserApi.ProfileUpdate("Alice Smith", " hello "));
+        assertEquals("hello", updated.bio());
+        assertEquals("Alice Smith", userService.profile(account.id()).displayName());
+        assertEquals("Alice Smith", userService.ownProfile("alice").displayName());
+        assertEquals(account.id(), userService.search("SMITH", 0, 1).getContent().get(0).id());
+        verifyNoInteractions(referrals);
+
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class,
+                () -> userService.register(new UserApi.Registration(
+                        "ALICE", "different@example.test", "example-pass", "Alice", null))).getStatusCode());
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class,
+                () -> userService.register(new UserApi.Registration(
+                        "Different", "ALICE@example.test", "example-pass", "Alice", null))).getStatusCode());
+    }
+
+    @Test
+    void handsOffValidReferralAndRollsBackRejectedRegistration() {
+        var account = userService.register(new UserApi.Registration(
+                "invited", "invited@example.test", "example-pass", "Invited", " DemoCode "));
+        verify(referrals).redeem("DemoCode", account.id());
+
+        doThrow(new ReferralRegistration.InvalidCode()).when(referrals).redeem(eq("invalid"), anyLong());
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ResponseStatusException.class,
+                () -> userService.register(new UserApi.Registration(
+                        "rejected", "rejected@example.test", "example-pass", "Rejected", "invalid"))).getStatusCode());
+        assertFalse(users.existsByUsername("rejected"));
     }
 }
