@@ -28,6 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.connecthub.user.User;
+import org.connecthub.user.UserRepository;
+
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -63,6 +66,19 @@ class PostgreSqlIntegrationTest {
 
     @Autowired
     private InfoEndpoint infoEndpoint;
+
+    @Autowired
+    private UserRepository users;
+
+    @Test
+    void savesAndFindsUserByUsernameAndEmail() {
+        User user = users.save(new User(
+                "alice", "alice@example.test", "test-hash", "Alice"));
+
+        assertNotNull(user.getId());
+        assertEquals(user.getId(), users.findByUsername("alice").orElseThrow().getId());
+        assertEquals(user.getId(), users.findByEmail("alice@example.test").orElseThrow().getId());
+    }
 
     @Test
     void exposesConsistentBuildAndApiVersion() {
