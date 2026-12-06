@@ -1,0 +1,15 @@
+@baseUrl = http://localhost:8080
+
+### Проверка работоспособности приложения
+GET {{baseUrl}}/actuator/health
+Accept: application/json
+
+> {%
+    client.test("HTTP status 200", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+    });
+
+    client.test("Application status UP", function () {
+        client.assert(response.body.status === "UP", "Application is not UP");
+    });
+%}
