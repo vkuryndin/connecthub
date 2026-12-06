@@ -31,6 +31,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.connecthub.user.User;
 import org.connecthub.user.UserRepository;
 
+import org.connecthub.user.RegistrationRequest;
+import org.connecthub.user.UserService;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import org.connecthub.user.ProfileUpdateRequest;
+
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -131,5 +144,54 @@ class PostgreSqlIntegrationTest {
         assertFalse(database.getString("server_address").isBlank());
         assertEquals(5432, database.getInt("server_port"));
         assertFalse(response.body().contains("testpassword"));
+    }
+
+    @Autowired
+    private UserService userService;
+
+    @Test
+    void registersUserAndStoresPasswordHash() {
+        String password = "example-password";
+
+        Long id = userService.register(new RegistrationRequest(
+                "Bob", "Bob@example.test", password, "Bob"));
+
+        User saved = users.findByUsername("bob").orElseThrow();
+
+        assertEquals(id, saved.getId());
+        assertEquals(id, users.findByEmail("bob@example.test").orElseThrow().getId());
+        assertNotEquals(password, saved.getPasswordHash());
+        assertTrue(PasswordEncoderFactories.createDelegatingPasswordEncoder()
+                .matches(password, saved.getPasswordHash()));
+    }
+
+    @Test
+    void rejectsDuplicateUsernameAndEmailIgnoringCase() {
+        userService.register(new RegistrationRequest(
+                "Carol", "Carol@example.test", "example-password", "Carol"));
+
+        var duplicateUsername = assertThrows(ResponseStatusException.class,
+                () -> userService.register(new RegistrationRequest(
+                        "CAROL", "other@example.test", "example-password", "Other")));
+
+        var duplicateEmail = assertThrows(ResponseStatusException.class,
+                () -> userService.register(new RegistrationRequest(
+                        "another", "CAROL@example.test", "example-password", "Another")));
+
+        assertEquals(HttpStatus.CONFLICT, duplicateUsername.getStatusCode());
+        assertEquals(HttpStatus.CONFLICT, duplicateEmail.getStatusCode());
+    }
+
+    @Test
+    void persistsUpdatedProfile() {
+        Long id = userService.register(new RegistrationRequest(
+                "dana", "dana@example.test", "example-password", "Dana"));
+
+        userService.updateOwnProfile(
+                "dana", new ProfileUpdateRequest("Dana Smith", "Hello!"));
+
+        var profile = userService.getProfile(id);
+        assertEquals("Dana Smith", profile.displayName());
+        assertEquals("Hello!", profile.bio());
     }
 }

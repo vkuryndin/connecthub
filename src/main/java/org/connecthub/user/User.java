@@ -43,4 +43,24 @@ public class User {
     public Long getId() {
         return id;
     }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+    public String getUsername() {
+        return username;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public String getBio() {
+        return bio;
+    }
+
+    void updateProfile(String displayName, String bio) {
+        this.displayName = displayName;
+        this.bio = bio;
+    }
 }
