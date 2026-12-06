@@ -24,3 +24,10 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      group:
+        environment:
+          include: runtimeInfo
+          show-details: always
+          show-components: always

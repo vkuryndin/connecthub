@@ -1,0 +1,111 @@
+name: Release - GHCR
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: connecthub-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUN_INTEGRATION_TESTS: 'true'
+      APP_PORT: '18080'
+      APP_ENV: ci
+      APP_BIND_ADDRESS: '127.0.0.1'
+      DB_USERNAME: ciuser
+      DB_PASSWORD: ci-smoke-only
+    steps:
+      - name: Require main branch
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build and test
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon clean build jacocoTestReport
+      - name: Build Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(./gradlew --no-daemon -q printVersion)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="$image:sha-$GITHUB_SHA"
+          docker build --pull \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$version" \
+            -t "$tag" .
+          echo "CONNECTHUB_IMAGE=$tag" >> "$GITHUB_ENV"
+          echo "IMAGE_NAME=$image" >> "$GITHUB_ENV"
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Smoke test built image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose -p connecthub-smoke -f compose.aws.yml up -d --pull missing
+          app_id=$(docker compose -p connecthub-smoke -f compose.aws.yml ps -q app)
+          test "$(docker inspect --format '{{.Image}}' "$app_id")" = "$(docker image inspect --format '{{.Id}}' "$CONNECTHUB_IMAGE")"
+          for attempt in $(seq 1 60); do
+            if body=$(curl -fsS --max-time 5 http://127.0.0.1:18080/actuator/health 2>/dev/null) \
+              && printf '%s' "$body" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("status") == "UP" else 1)' 2>/dev/null; then
+              echo 'ConnectHub health: UP'
+              curl -fsS --max-time 10 http://127.0.0.1:18080/actuator/health/environment | python3 -c '
+          import json, sys
+          body = json.load(sys.stdin)
+          assert body["status"] == "UP"
+          details = body["components"]["runtimeInfo"]["details"]
+          assert details["application"] == "connecthub"
+          runtime = details["runtime"]
+          assert runtime["environment"] == "ci"
+          assert runtime["hostname"] and runtime["ipAddresses"]
+          db = details["database"]
+          assert db["name"] == "connecthub"
+          assert db["version"].startswith("19.")
+          assert db["server_address"] and db["server_port"] == 5432
+          print(json.dumps(body, indent=2))'
+              exit 0
+            fi
+            sleep 3
+          done
+          echo 'ConnectHub did not become healthy' >&2
+          exit 1
+      - name: Container logs on failure
+        if: failure() && env.CONNECTHUB_IMAGE != ''
+        run: docker compose -p connecthub-smoke -f compose.aws.yml logs --tail=200
+      - name: Remove temporary containers and database
+        if: always() && env.CONNECTHUB_IMAGE != ''
+        run: docker compose -p connecthub-smoke -f compose.aws.yml down -v --remove-orphans
+      - name: Publish tested image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$CONNECTHUB_IMAGE" "$IMAGE_NAME:$APP_VERSION"
+          docker tag "$CONNECTHUB_IMAGE" "$IMAGE_NAME:latest"
+          docker push "$CONNECTHUB_IMAGE"
+          docker push "$IMAGE_NAME:$APP_VERSION"
+          docker push "$IMAGE_NAME:latest"
+          docker logout ghcr.io
+      - name: Upload reports and JAR
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-reports
+          path: |
+            build/reports/
+            build/test-results/
+            build/libs/connecthub.jar
+          if-no-files-found: warn

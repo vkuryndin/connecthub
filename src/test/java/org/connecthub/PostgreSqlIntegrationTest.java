@@ -1,0 +1,94 @@
+package org.connecthub;
+
+import org.json.JSONObject;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
+@Testcontainers
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "APP_ENV=test",
+        "spring.flyway.locations=classpath:db/migration,classpath:db/test-migration"
+})
+class PostgreSqlIntegrationTest {
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:19.0")
+            .withDatabaseName("connecthub_test")
+            .withUsername("testuser")
+            .withPassword("testpassword");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Test
+    void connectsToPostgreSql19() {
+        assertEquals("connecthub_test", jdbcTemplate.queryForObject(
+                "SELECT current_database()", String.class));
+        assertEquals(19, jdbcTemplate.queryForObject(
+                "SELECT current_setting('server_version_num')::integer / 10000", Integer.class));
+    }
+
+    @Test
+    void appliesFlywayMigration() {
+        assertEquals("ok", jdbcTemplate.queryForObject(
+                "SELECT value FROM connecthub_test_migration_probe WHERE id = 1", String.class));
+    }
+    @Test
+    void exposesEnvironmentHealthWithoutAuthentication() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/actuator/health/environment"))
+                .header("Accept", "application/json")
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build();
+        HttpResponse<String> response = HttpClient.newHttpClient()
+                .send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode());
+
+        JSONObject body = new JSONObject(response.body());
+        assertEquals("UP", body.getString("status"));
+        JSONObject details = body.getJSONObject("components")
+                .getJSONObject("runtimeInfo").getJSONObject("details");
+        assertEquals("connecthub", details.getString("application"));
+        JSONObject runtime = details.getJSONObject("runtime");
+        assertEquals("test", runtime.getString("environment"));
+        assertFalse(runtime.getString("hostname").isBlank());
+        assertTrue(runtime.has("ipAddresses"));
+        JSONObject database = details.getJSONObject("database");
+        assertEquals("connecthub_test", database.getString("name"));
+        assertTrue(database.getString("version").startsWith("19."));
+        assertFalse(database.getString("server_address").isBlank());
+        assertEquals(5432, database.getInt("server_port"));
+        assertFalse(response.body().contains("testpassword"));
+    }
+}
