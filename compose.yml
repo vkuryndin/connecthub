@@ -1,5 +1,20 @@
 name: connecthub-local
 services:
+  frontend:
+    build: ./frontend
+    image: connecthub-frontend:local
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:80"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   app:
     build: .
     image: connecthub:local
@@ -13,9 +28,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    ports:
-      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   db:
     image: postgres:19.0
@@ -32,6 +50,11 @@ services:
       retries: 20
       start_period: 10s
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "127.0.0.1:${DB_PORT:-55432}:5432"
 

@@ -1,5 +1,19 @@
 name: connecthub
 services:
+  frontend:
+    image: ${CONNECTHUB_FRONTEND_IMAGE:-ghcr.io/vkuryndin/connecthub-frontend:latest}
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:80"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   app:
     image: ${CONNECTHUB_IMAGE:-ghcr.io/vkuryndin/connecthub:latest}
 
@@ -12,9 +26,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    ports:
-      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   db:
     image: postgres:19.0
@@ -31,6 +48,11 @@ services:
       retries: 20
       start_period: 10s
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   postgres-data:

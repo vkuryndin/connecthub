@@ -31,7 +31,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon clean build jacocoTestReport
-      - name: Build Docker image
+      - name: Build Docker images
         shell: bash
         run: |
           set -euo pipefail
@@ -39,26 +39,41 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           tag="$image:sha-$GITHUB_SHA"
+          frontend_image="$image-frontend"
+          frontend_tag="$frontend_image:sha-$GITHUB_SHA"
           docker build --pull \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$version" \
             -t "$tag" .
+          docker build --pull \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$version" \
+            -t "$frontend_tag" ./frontend
+          echo "CONNECTHUB_FRONTEND_IMAGE=$frontend_tag" >> "$GITHUB_ENV"
+          echo "FRONTEND_IMAGE_NAME=$frontend_image" >> "$GITHUB_ENV"
           echo "CONNECTHUB_IMAGE=$tag" >> "$GITHUB_ENV"
           echo "IMAGE_NAME=$image" >> "$GITHUB_ENV"
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-      - name: Smoke test built image
+      - name: Smoke test built images through Nginx
         shell: bash
         run: |
           set -euo pipefail
-          docker compose -p connecthub-smoke -f compose.aws.yml up -d --pull missing
+          docker compose -p connecthub-smoke -f compose.aws.yml up -d --pull missing --wait --wait-timeout 240
+          for service in app frontend db; do
+            container_id=$(docker compose -p connecthub-smoke -f compose.aws.yml ps -q "$service")
+            test "$(docker inspect --format '{{.State.Health.Status}}' "$container_id")" = healthy
+          done
           app_id=$(docker compose -p connecthub-smoke -f compose.aws.yml ps -q app)
+          frontend_id=$(docker compose -p connecthub-smoke -f compose.aws.yml ps -q frontend)
           test "$(docker inspect --format '{{.Image}}' "$app_id")" = "$(docker image inspect --format '{{.Id}}' "$CONNECTHUB_IMAGE")"
-          for attempt in $(seq 1 60); do
-            if body=$(curl -fsS --max-time 5 http://127.0.0.1:18080/actuator/health 2>/dev/null) \
-              && printf '%s' "$body" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("status") == "UP" else 1)' 2>/dev/null; then
-              echo 'ConnectHub health: UP'
-              curl -fsS --max-time 10 http://127.0.0.1:18080/actuator/health/environment | python3 -c '
+          test "$(docker inspect --format '{{.Image}}' "$frontend_id")" = "$(docker image inspect --format '{{.Id}}' "$CONNECTHUB_FRONTEND_IMAGE")"
+          base=http://127.0.0.1:18080
+          html=$(curl -fsS --max-time 10 "$base/")
+          grep -Fq '<title>ConnectHub</title>' <<< "$html"
+          curl -fsS --max-time 10 "$base/actuator/health" | python3 -c 'import json, sys; assert json.load(sys.stdin)["status"] == "UP"'
+          curl -fsS --max-time 10 "$base/actuator/health/environment" | python3 -c '
           import json, os, sys
           body = json.load(sys.stdin)
           assert body["status"] == "UP"
@@ -73,19 +88,21 @@ jobs:
           assert db["version"].startswith("19.")
           assert db["server_address"] and db["server_port"] == 5432
           print(json.dumps(body, indent=2))'
-              exit 0
-            fi
-            sleep 3
+          for route in /swagger-ui/index.html /v3/api-docs; do
+            status=$(curl -sS --max-time 10 -H 'Accept: application/json' -o /dev/null -w '%{http_code}' "$base$route")
+            case "$status" in
+              200|302|401) echo "$route: HTTP $status" ;;
+              *) echo "$route: unexpected HTTP $status" >&2; exit 1 ;;
+            esac
           done
-          echo 'ConnectHub did not become healthy' >&2
-          exit 1
+          echo 'ConnectHub frontend and backend smoke checks passed'
       - name: Container logs on failure
         if: failure() && env.CONNECTHUB_IMAGE != ''
         run: docker compose -p connecthub-smoke -f compose.aws.yml logs --tail=200
       - name: Remove temporary containers and database
         if: always() && env.CONNECTHUB_IMAGE != ''
         run: docker compose -p connecthub-smoke -f compose.aws.yml down -v --remove-orphans
-      - name: Publish tested image
+      - name: Publish tested images
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -94,9 +111,14 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag "$CONNECTHUB_IMAGE" "$IMAGE_NAME:$APP_VERSION"
           docker tag "$CONNECTHUB_IMAGE" "$IMAGE_NAME:latest"
+          docker tag "$CONNECTHUB_FRONTEND_IMAGE" "$FRONTEND_IMAGE_NAME:$APP_VERSION"
+          docker tag "$CONNECTHUB_FRONTEND_IMAGE" "$FRONTEND_IMAGE_NAME:latest"
           docker push "$CONNECTHUB_IMAGE"
           docker push "$IMAGE_NAME:$APP_VERSION"
+          docker push "$CONNECTHUB_FRONTEND_IMAGE"
+          docker push "$FRONTEND_IMAGE_NAME:$APP_VERSION"
           docker push "$IMAGE_NAME:latest"
+          docker push "$FRONTEND_IMAGE_NAME:latest"
           docker logout ghcr.io
       - name: Upload reports and JAR
         if: always()

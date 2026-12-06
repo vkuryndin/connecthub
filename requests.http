@@ -1,3 +1,6 @@
+# IntelliJ IDEA: http://localhost:8080
+# Docker Compose: http://localhost:8082 (или APP_PORT из .env)
+# AWS: http://3.79.152.70:8082 (если публичный IP не изменился)
 @baseUrl = http://localhost:8080
 
 ### Проверка работоспособности приложения
@@ -8,7 +11,6 @@ Accept: application/json
     client.test("HTTP status 200", function () {
         client.assert(response.status === 200, "Expected HTTP 200");
     });
-
     client.test("Application status UP", function () {
         client.assert(response.body.status === "UP", "Application is not UP");
     });
@@ -22,17 +24,40 @@ Accept: application/json
     client.test("HTTP status 200", function () {
         client.assert(response.status === 200);
     });
-
     client.test("Application status UP", function () {
         client.assert(response.body.status === "UP");
     });
-
     client.test("Environment information", function () {
         const details = response.body.components.runtimeInfo.details;
         client.assert(details.application === "connecthub");
+        client.assert(/^\d+\.\d+\.\d+$/.test(details.version), "Invalid application version");
         client.assert(!!details.runtime.environment);
         client.assert(!!details.runtime.hostname);
-        client.assert(!!details.database.version);
+        client.assert(!!details.runtime.javaVersion);
+        client.assert(details.database.name === "connecthub");
+        client.assert(details.database.version.startsWith("19."));
         client.assert(!!details.database.server_address);
+        client.assert(details.database.server_port === 5432);
+    });
+%}
+
+### Главная страница (только Docker Compose / AWS, через Nginx)
+GET {{baseUrl}}/
+Accept: text/html
+
+> {%
+    client.test("Frontend is available", function () {
+        client.assert(response.status === 200);
+        client.assert(typeof response.body === "string" && response.body.includes("<title>ConnectHub</title>"));
+    });
+%}
+
+### Swagger UI (может требовать авторизацию)
+GET {{baseUrl}}/swagger-ui/index.html
+Accept: text/html
+
+> {%
+    client.test("Swagger route is available", function () {
+        client.assert([200, 302, 401].includes(response.status));
     });
 %}

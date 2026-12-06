@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ConnectHub</title>
+    <style>
+        :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #182638; background: #f2f5f9; }
+        * { box-sizing: border-box; }
+        body { margin: 0; }
+        main { max-width: 760px; margin: 60px auto; padding: 0 20px; }
+        header { display: flex; align-items: center; gap: 18px; margin-bottom: 26px; }
+        .logo { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 15px; background: #2359a5; color: white; font-weight: 750; font-size: 21px; flex-shrink: 0; }
+        h1 { font-size: 30px; margin: 0; letter-spacing: -.04em; }
+        h2 { font-size: 18px; margin: 0 0 16px; }
+        p { margin: 5px 0; color: #52657c; }
+        section { background: white; border: 1px solid #dce3ed; border-radius: 14px; padding: 24px; margin-bottom: 16px; }
+        .status-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .status { padding: 4px 12px; border-radius: 8px; background: #edf1f6; font-weight: 650; font-size: 14px; }
+        .status.up { color: #166534; background: #dcfce7; }
+        .status.down { color: #9f1239; background: #ffe4e6; }
+        dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 18px 0 0; }
+        dl div { background: #f5f7fa; padding: 13px; border-radius: 8px; }
+        dt { font-size: 13px; color: #52657c; }
+        dd { margin: 4px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+        nav a { display: block; color: #2359a5; text-decoration: none; padding: 10px 0; border-bottom: 1px solid #e8edf4; }
+        nav a:last-child { border-bottom: 0; }
+        nav a:hover { text-decoration: underline; }
+        button { border: 1px solid #c4d2e5; border-radius: 8px; background: white; color: #2359a5; padding: 8px 14px; font: inherit; cursor: pointer; }
+        button:disabled { opacity: .6; cursor: wait; }
+        #message { margin-top: 14px; font-size: 14px; }
+        footer { text-align: center; color: #52657c; font-size: 14px; }
+        @media (max-width: 480px) { main { margin: 24px auto; } section { padding: 16px; } dl { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <div class="logo" aria-hidden="true">CH</div>
+        <div><h1>ConnectHub</h1><p>Сервис друзей и реферальных приглашений</p></div>
+    </header>
+    <section>
+        <div class="status-row">
+            <h2 style="margin:0">Состояние приложения</h2>
+            <span id="status" class="status" role="status">Проверка…</span>
+            <button id="refresh" type="button">Обновить</button>
+        </div>
+        <dl>
+            <div><dt>Версия</dt><dd id="version">—</dd></div>
+            <div><dt>Окружение</dt><dd id="environment">—</dd></div>
+            <div><dt>Java</dt><dd id="java">—</dd></div>
+            <div><dt>PostgreSQL</dt><dd id="database">—</dd></div>
+        </dl>
+        <p id="message" aria-live="polite"></p>
+    </section>
+    <section>
+        <h2>Разработчикам</h2>
+        <nav aria-label="Ресурсы проекта">
+            <a href="/swagger-ui/index.html">Swagger / OpenAPI</a>
+            <a href="/v3/api-docs">OpenAPI JSON</a>
+            <a href="/actuator/health">Health Check</a>
+            <a href="/actuator/health/environment">Диагностика окружения</a>
+            <a href="https://github.com/vkuryndin/connecthub">GitHub Repository</a>
+        </nav>
+    </section>
+    <footer>Пользовательский интерфейс находится в разработке.</footer>
+</main>
+<script>
+    const byId = id => document.getElementById(id);
+    function show(id, value) { byId(id).textContent = value ?? '—'; }
+    async function refresh() {
+        const button = byId('refresh');
+        button.disabled = true;
+        byId('status').className = 'status';
+        show('status', 'Проверка…');
+        show('message', '');
+        for (const id of ['version', 'environment', 'java', 'database']) show(id, null);
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 8000);
+        try {
+            const response = await fetch('/actuator/health/environment', {
+                cache: 'no-store', headers: { Accept: 'application/json' }, signal: controller.signal
+            });
+            if (!response.ok && response.status !== 503) throw new Error('HTTP ' + response.status);
+            const body = await response.json();
+            const details = body.components?.runtimeInfo?.details;
+            if (!details || typeof body.status !== 'string') throw new Error('Invalid health response');
+            const up = body.status === 'UP';
+            byId('status').className = 'status ' + (up ? 'up' : 'down');
+            show('status', body.status);
+            show('version', details.version);
+            show('environment', details.runtime?.environment);
+            show('java', details.runtime?.javaVersion);
+            show('database', details.database?.version ?? details.database?.status);
+            if (!up) show('message', 'Backend сообщает о проблеме. Проверьте диагностику.');
+        } catch (error) {
+            byId('status').className = 'status down';
+            show('status', 'Недоступен');
+            show('message', 'Не удалось получить данные от backend. Повторите проверку.');
+        } finally {
+            clearTimeout(timeout);
+            button.disabled = false;
+        }
+    }
+    byId('refresh').addEventListener('click', refresh);
+    refresh();
+</script>
+</body>
+</html>
