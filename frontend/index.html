@@ -8,7 +8,7 @@
         :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #182638; background: #f2f5f9; }
         * { box-sizing: border-box; }
         body { margin: 0; }
-        main { max-width: 760px; margin: 60px auto; padding: 0 20px; }
+        main { max-width: 860px; margin: 40px auto; padding: 0 20px; }
         header { display: flex; align-items: center; gap: 18px; margin-bottom: 26px; }
         .logo { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 15px; background: #2359a5; color: white; font-weight: 750; font-size: 21px; flex-shrink: 0; }
         h1 { font-size: 30px; margin: 0; letter-spacing: -.04em; }
@@ -31,6 +31,16 @@
         #message { margin-top: 14px; font-size: 14px; }
         footer { text-align: center; color: #52657c; font-size: 14px; }
         @media (max-width: 480px) { main { margin: 24px auto; } section { padding: 16px; } dl { grid-template-columns: 1fr; } }
+            .status.unknown { color: #52657c; background: #edf1f6; }
+        .status-list { display: grid; gap: 0; margin-top: 12px; }
+        .check { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #e8edf4; }
+        .check:last-child { border-bottom: 0; }
+        .check small { display: block; color: #52657c; font-size: 13px; }
+        .section-heading { margin: 0; }
+        .hint { font-size: 13px; color: #52657c; margin-top: 10px; }
+        .timestamp { font-size: 13px; }
+        .wide { grid-column: 1 / -1; }
+        a:focus-visible, button:focus-visible { outline: 2px solid #2359a5; outline-offset: 3px; }
     </style>
 </head>
 <body>
@@ -39,27 +49,53 @@
         <div class="logo" aria-hidden="true">CH</div>
         <div><h1>ConnectHub</h1><p>Сервис друзей и реферальных приглашений</p></div>
     </header>
-    <section>
+    <section aria-labelledby="health-heading">
         <div class="status-row">
-            <h2 style="margin:0">Состояние приложения</h2>
-            <span id="status" class="status" role="status">Проверка…</span>
+            <h2 id="health-heading" class="section-heading">Состояние приложения · Health Check</h2>
             <button id="refresh" type="button">Обновить</button>
         </div>
+        <div class="status-list" aria-live="polite">
+            <div class="check"><div>Общий статус<small>/actuator/health</small></div><span id="health" class="status">Проверка…</span></div>
+            <div class="check"><div>Работоспособность (Liveness)<small>/actuator/health/liveness</small></div><span id="liveness" class="status">—</span></div>
+            <div class="check"><div>Готовность к запросам (Readiness)<small>/actuator/health/readiness</small></div><span id="readiness" class="status">—</span></div>
+            <div class="check"><div>Диагностика окружения<small>/actuator/health/environment</small></div><span id="environment-status" class="status">—</span></div>
+            <div class="check"><div>Подключение к PostgreSQL<small>Результат диагностического SQL-запроса</small></div><span id="database-status" class="status">—</span></div>
+        </div>
+        <p id="message" role="status"></p>
+        <p id="updated" class="timestamp">Последняя проверка: —</p>
+    </section>
+    <section aria-labelledby="app-heading">
+        <h2 id="app-heading">Диагностика окружения</h2>
         <dl>
+            <div><dt>Приложение</dt><dd id="application">—</dd></div>
             <div><dt>Версия</dt><dd id="version">—</dd></div>
             <div><dt>Окружение</dt><dd id="environment">—</dd></div>
             <div><dt>Java</dt><dd id="java">—</dd></div>
-            <div><dt>PostgreSQL</dt><dd id="database">—</dd></div>
+            <div><dt>Операционная система</dt><dd id="os">—</dd></div>
+            <div><dt>Версия ОС / ядра</dt><dd id="os-version">—</dd></div>
+            <div><dt>Архитектура</dt><dd id="architecture">—</dd></div>
+            <div><dt>Имя хоста / контейнера</dt><dd id="hostname">—</dd></div>
+            <div class="wide"><dt>IP-адреса приложения</dt><dd id="ip-addresses">—</dd></div>
         </dl>
-        <p id="message" aria-live="polite"></p>
+        <p class="hint">Сведения относятся к окружению backend, а не к компьютеру пользователя.</p>
+    </section>
+    <section aria-labelledby="database-heading">
+        <h2 id="database-heading">База данных PostgreSQL</h2>
+        <dl>
+            <div><dt>Название базы данных</dt><dd id="database-name">—</dd></div>
+            <div><dt>Версия PostgreSQL</dt><dd id="database-version">—</dd></div>
+            <div><dt>IP-адрес сервера БД</dt><dd id="database-address">—</dd></div>
+            <div><dt>Порт сервера БД</dt><dd id="database-port">—</dd></div>
+            <div class="wide"><dt>IP-адрес клиента со стороны БД</dt><dd id="database-client">—</dd></div>
+        </dl>
     </section>
     <section>
         <h2>Разработчикам</h2>
         <nav aria-label="Ресурсы проекта">
             <a href="/swagger-ui/index.html">Swagger / OpenAPI</a>
             <a href="/v3/api-docs">OpenAPI JSON</a>
-            <a href="/actuator/health">Health Check</a>
-            <a href="/actuator/health/environment">Диагностика окружения</a>
+            <a href="/actuator/health">Health Check · JSON</a>
+            <a href="/actuator/health/environment">Диагностика окружения · JSON</a>
             <a href="https://github.com/vkuryndin/connecthub">GitHub Repository</a>
         </nav>
     </section>
@@ -67,38 +103,110 @@
 </main>
 <script>
     const byId = id => document.getElementById(id);
-    function show(id, value) { byId(id).textContent = value ?? '—'; }
-    async function refresh() {
-        const button = byId('refresh');
-        button.disabled = true;
-        byId('status').className = 'status';
-        show('status', 'Проверка…');
-        show('message', '');
-        for (const id of ['version', 'environment', 'java', 'database']) show(id, null);
+    const fields = ['application', 'version', 'environment', 'java', 'os', 'os-version',
+        'architecture', 'hostname', 'ip-addresses', 'database-name', 'database-version',
+        'database-address', 'database-port', 'database-client'];
+
+    function show(id, value) {
+        byId(id).textContent = value == null || value === '' ? '—' : String(value);
+    }
+
+    function status(id, value) {
+        const tone = value === 'UP' ? 'up' :
+            ['DOWN', 'OUT_OF_SERVICE', 'Недоступен'].includes(value) ? 'down' : 'unknown';
+        byId(id).className = 'status ' + tone;
+        show(id, value);
+    }
+
+    async function readHealth(path) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 8000);
         try {
-            const response = await fetch('/actuator/health/environment', {
+            const response = await fetch(path, {
                 cache: 'no-store', headers: { Accept: 'application/json' }, signal: controller.signal
             });
-            if (!response.ok && response.status !== 503) throw new Error('HTTP ' + response.status);
+            if (!response.ok && response.status !== 503) return { error: 'HTTP ' + response.status };
             const body = await response.json();
-            const details = body.components?.runtimeInfo?.details;
-            if (!details || typeof body.status !== 'string') throw new Error('Invalid health response');
-            const up = body.status === 'UP';
-            byId('status').className = 'status ' + (up ? 'up' : 'down');
-            show('status', body.status);
-            show('version', details.version);
-            show('environment', details.runtime?.environment);
-            show('java', details.runtime?.javaVersion);
-            show('database', details.database?.version ?? details.database?.status);
-            if (!up) show('message', 'Backend сообщает о проблеме. Проверьте диагностику.');
+            if (typeof body?.status !== 'string') return { error: 'Некорректный ответ' };
+            return { body };
         } catch (error) {
-            byId('status').className = 'status down';
-            show('status', 'Недоступен');
-            show('message', 'Не удалось получить данные от backend. Повторите проверку.');
+            return { error: error.name === 'AbortError' ? 'Превышено время ожидания' : 'Ошибка запроса' };
         } finally {
             clearTimeout(timeout);
+        }
+    }
+
+    function renderHealth(id, result) {
+        status(id, result.body?.status ?? 'Недоступен');
+        byId(id).title = result.error ?? '';
+    }
+
+    function renderEnvironment(result) {
+        renderHealth('environment-status', result);
+        const indicator = result.body?.components?.runtimeInfo;
+        const details = indicator?.details;
+        if (!details) return false;
+        const runtime = details.runtime;
+        const db = details.database;
+        const values = {
+            application: details.application,
+            version: details.version,
+            environment: runtime?.environment,
+            java: runtime?.javaVersion,
+            os: runtime?.os,
+            'os-version': runtime?.osVersion,
+            architecture: runtime?.architecture,
+            hostname: runtime?.hostname,
+            'ip-addresses': Array.isArray(runtime?.ipAddresses) ? runtime.ipAddresses.join(', ') : null,
+            'database-name': db?.name,
+            'database-version': db?.version,
+            'database-address': db?.server_address,
+            'database-port': db?.server_port,
+            'database-client': db?.client_address
+        };
+        for (const [id, value] of Object.entries(values)) show(id, value);
+        const databaseStatus = db?.status === 'DOWN' ? 'DOWN' :
+            indicator.status === 'UP' && db?.name && db?.version ? 'UP' : 'UNKNOWN';
+        status('database-status', databaseStatus);
+        return true;
+    }
+
+    async function refresh() {
+        const button = byId('refresh');
+        button.disabled = true;
+        for (const id of fields) show(id, null);
+        for (const id of ['health', 'liveness', 'readiness', 'environment-status', 'database-status']) {
+            status(id, 'Проверка…');
+            byId(id).title = '';
+        }
+        show('message', 'Выполняется проверка…');
+        try {
+            const [health, environment, liveness, readiness] = await Promise.all([
+                readHealth('/actuator/health'),
+                readHealth('/actuator/health/environment'),
+                readHealth('/actuator/health/liveness'),
+                readHealth('/actuator/health/readiness')
+            ]);
+            renderHealth('health', health);
+            const hasDetails = renderEnvironment(environment);
+            for (const [id, result] of [['liveness', liveness], ['readiness', readiness]]) {
+                if (result.error === 'HTTP 404') status(id, 'Не настроено');
+                else renderHealth(id, result);
+            }
+            if (!hasDetails) status('database-status', 'UNKNOWN');
+            const messages = [];
+            if (health.error) messages.push('Общий Health Check: ' + health.error + '.');
+            else if (health.body.status !== 'UP') messages.push('Общий статус: ' + health.body.status + '.');
+            if (environment.error) messages.push('Диагностика: ' + environment.error + '.');
+            else if (!hasDetails) messages.push('Подробности окружения недоступны.');
+            else if (environment.body.status !== 'UP') messages.push('Диагностика: ' + environment.body.status + '.');
+            for (const [name, result] of [['Liveness', liveness], ['Readiness', readiness]]) {
+                if (result.error && result.error !== 'HTTP 404') messages.push(name + ': ' + result.error + '.');
+                else if (result.body && result.body.status !== 'UP') messages.push(name + ': ' + result.body.status + '.');
+            }
+            byId('message').textContent = messages.join(' ');
+        } finally {
+            show('updated', 'Последняя проверка: ' + new Date().toLocaleString('ru-RU'));
             button.disabled = false;
         }
     }
