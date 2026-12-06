@@ -30,6 +30,7 @@ class EnvironmentHealthIndicatorTest {
         when(jdbcTemplate.queryForMap(anyString())).thenReturn(database);
 
         Health health = indicator.health();
+        assertNotNull(health);
         assertEquals(Status.UP, health.getStatus());
         assertEquals("connecthub", health.getDetails().get("application"));
         assertEquals(database, health.getDetails().get("database"));
@@ -46,6 +47,7 @@ class EnvironmentHealthIndicatorTest {
                 .thenThrow(new DataAccessResourceFailureException("sensitive connection details"));
 
         Health health = indicator.health();
+        assertNotNull(health);
         assertEquals(Status.DOWN, health.getStatus());
         assertEquals(Map.of("status", "DOWN"), health.getDetails().get("database"));
         assertFalse(health.getDetails().toString().contains("sensitive connection details"));

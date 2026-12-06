@@ -28,6 +28,7 @@ management:
     health:
       group:
         environment:
-          include: runtimeInfo
+          include:
+            - runtimeInfo
           show-details: always
           show-components: always
