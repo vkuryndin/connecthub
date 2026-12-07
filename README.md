@@ -93,7 +93,7 @@ Checkstyle проверяет Java-код приложения и тестов. 
 | Workflow | Запуск | Назначение |
 |---|---|---|
 | `ci.yml` | Push, Pull Request | Сборка JAR, все тесты, отчёты Gradle и JaCoCo, публикация артефакта `ci-reports` |
-| `lint.yml` | Push | Проверка Java-кода приложения и тестов с помощью Checkstyle |
+| `lint.yml` | Вручную | Проверка Java-кода приложения и тестов с помощью Checkstyle |
 | `code-analysis.yml` | Вручную | Компиляция Java-кода и статический анализ GitHub CodeQL; результаты в Code scanning alerts |
 | `release.yml` | Вручную | Сборка и тестирование, создание образов backend и frontend, запуск с PostgreSQL, HTTP-проверки через Nginx, публикация проверенных образов в GHCR |
 
