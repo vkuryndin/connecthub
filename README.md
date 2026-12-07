@@ -72,13 +72,7 @@ Frontend пока представляет собой **статическую H
 
 Текущий набор — 12 автоматических тестов: 8 модульных и 4 интеграционных. Проверяются обработка ошибок, версия приложения, диагностика, подключение к PostgreSQL и выполнение миграции Flyway. Интеграционные тесты используют отдельный PostgreSQL 19.0 через Testcontainers; тестовая миграция не входит в рабочий JAR.
 
-Сборка и отчёт о покрытии (Windows PowerShell):
-
-```powershell
-.\gradlew.bat clean build jacocoTestReport
-```
-
-При наличии Docker для запуска интеграционных тестов установите `$env:RUN_INTEGRATION_TESTS = "true"` перед сборкой. В Linux/macOS используйте `RUN_INTEGRATION_TESTS=true ./gradlew clean build jacocoTestReport`. Без этой переменной интеграционные тесты пропускаются. В CI и Release она включена.
+В CI и Release запускаются все 12 тестов. Локальные команды для запуска с Docker и без него приведены в разделе «Варианты работы с проектом».
 
 Отчёты: `build/reports/tests/test/index.html` и `build/reports/jacoco/test/html/index.html`. Для ручной проверки API используется `requests.http`.
 
@@ -94,27 +88,128 @@ Frontend пока представляет собой **статическую H
 
 Для выпуска новой версии необходимо изменить `VERSION`, сделать commit и push, затем запустить Release в GitHub Actions. Развёртывание на AWS выполняется вручную.
 
-## Локальный запуск
+## Варианты работы с проектом
 
-**Из IntelliJ IDEA.** Импортировать проект Gradle с JDK 17, создать базу `connecthub` в PostgreSQL 19.0 и указать в Run Configuration переменные окружения:
+Выберите вариант под своё окружение. Для локальной разработки общий AWS-сервер не требуется.
+
+| Вариант | Backend | PostgreSQL | Frontend |
+|---|---|---|---|
+| 1. Всё локально в Docker | Docker | Docker | Nginx в Docker |
+| 2. Разработка с локальным Docker | IDE / Gradle | Docker | — |
+| 3. Без Docker | IDE / Gradle | Локальная установка PostgreSQL | — |
+| 4. База на отдельной машине | IDE / Gradle | VM или другой сервер | — |
+| 5. Проверка готового релиза | Docker (GHCR) | Docker | Nginx в Docker (GHCR) |
+
+Для сборки и разработки backend нужен JDK 17. Gradle отдельно устанавливать не нужно: используется Gradle Wrapper. Команды ниже выполняются из корня проекта. В Windows используется `.\gradlew.bat`, в Linux/macOS — `./gradlew`. Если требуется, в Linux/macOS выполните `chmod +x gradlew`.
+
+### 1. Всё локально в Docker
+
+Нужны Docker с Compose и JDK 17. Скопируйте `.env.example` в `.env` (`Copy-Item .env.example .env` в PowerShell или `cp .env.example .env` в Linux/macOS). Укажите локальные параметры:
 
 ```dotenv
-DB_URL=jdbc:postgresql://localhost:5432/connecthub
+APP_ENV=docker
+APP_BIND_ADDRESS=127.0.0.1
+APP_PORT=8082
 DB_USERNAME=appuser
-DB_PASSWORD=<пароль PostgreSQL>
-APP_ENV=local
+DB_PASSWORD=localpassword
+DB_PORT=55432
 ```
 
-Если PostgreSQL находится на отдельной машине, указать её адрес в `DB_URL`. Запустить Gradle-задачу `bootRun` (или `ConnectHubApplication` после генерации Build Info задачей `bootBuildInfo`). Backend доступен на `http://localhost:8080`.
-
-**Через Docker Compose.** Скопировать `.env.example` в `.env`, задать пароль PostgreSQL и установить `APP_ENV=docker`, `APP_BIND_ADDRESS=127.0.0.1`, `APP_PORT=8082`. Собрать JAR и запустить контейнеры:
+`localpassword` — пример пароля для отдельной локальной базы. Остальные переменные шаблона можно оставить: адреса образов GHCR в `compose.yml` не используются. Не добавляйте `.env` в Git.
 
 ```powershell
 .\gradlew.bat clean bootJar
 docker compose up -d --build
+docker compose ps
 ```
 
-Главная страница: `http://localhost:8082/`. Локальный PostgreSQL доступен на `127.0.0.1:55432` (порт задаётся через `DB_PORT`).
+В Linux/macOS сборка: `./gradlew clean bootJar`. Главная страница доступна на `http://localhost:8082/`, PostgreSQL — на `127.0.0.1:55432`. После изменений backend повторите сборку JAR и `docker compose up -d --build`. Остановка — `docker compose down`; данные сохраняются в volume.
+
+### 2. Backend в IDE, PostgreSQL в локальном Docker
+
+Подготовьте `.env` как в варианте 1 и запустите только базу:
+
+```bash
+docker compose up -d db
+```
+
+Импортируйте Gradle-проект в IntelliJ IDEA с JDK 17. В Run Configuration задайте:
+
+```dotenv
+DB_URL=jdbc:postgresql://localhost:55432/connecthub
+DB_USERNAME=appuser
+DB_PASSWORD=localpassword
+APP_ENV=local
+```
+
+Пользователь и пароль должны совпадать с `.env`. Порт `55432` — опубликованный порт контейнера; если изменили `DB_PORT`, укажите новый порт. Запустите Gradle-задачу `bootRun` из IDE с этими переменными или основной класс `ConnectHubApplication` после Gradle-сборки `classes` (она генерирует Build Info). При запуске напрямую из IDE используйте сборку через Gradle. Backend доступен на `http://localhost:8080`, Swagger — на `/swagger-ui/index.html`. Nginx и HTML-страница в этом варианте не запускаются.
+
+### 3. Работа без Docker: PostgreSQL установлен локально
+
+Установите JDK 17 и PostgreSQL 19.0. Через PostgreSQL под администратором создайте отдельного пользователя и базу, если их ещё нет:
+
+```sql
+CREATE ROLE appuser LOGIN PASSWORD 'localpassword';
+CREATE DATABASE connecthub OWNER appuser;
+```
+
+В Run Configuration IntelliJ IDEA укажите:
+
+```dotenv
+DB_URL=jdbc:postgresql://localhost:5432/connecthub
+DB_USERNAME=appuser
+DB_PASSWORD=localpassword
+APP_ENV=local
+```
+
+Запустите backend через Gradle `bootRun` или `ConnectHubApplication`, как в варианте 2. Без IDE в PowerShell можно выполнить:
+
+```powershell
+$env:DB_URL = "jdbc:postgresql://localhost:5432/connecthub"
+$env:DB_USERNAME = "appuser"
+$env:DB_PASSWORD = "localpassword"
+$env:APP_ENV = "local"
+.\gradlew.bat bootRun
+```
+
+В Linux/macOS задайте те же переменные через `export` и выполните `./gradlew bootRun`. Spring Boot не загружает `.env` Docker Compose автоматически: переменные нужно передать в IDE или в окружение процесса. Flyway и Hibernate работают с указанной базой. Доступны REST API, Swagger и Actuator на порту 8080; статическая страница Nginx не запускается.
+
+### 4. Backend локально, PostgreSQL на отдельной машине
+
+Docker на компьютере разработчика не нужен. PostgreSQL 19.0 может работать на VM или другом сервере, в том числе в контейнере с доступным портом. Подготовьте отдельную базу и пользователя, разрешите подключение с машины разработчика. В IDE задайте переменные из варианта 3, заменив адрес и порт в `DB_URL` на фактические, например `jdbc:postgresql://192.168.1.100:5432/connecthub`.
+
+Запускайте backend так же, как в варианте 3. У каждого разработчика должна быть своя база для разработки. Не направляйте локальные миграции на общую интеграционную БД AWS.
+
+### 5. Запуск готового релиза локально
+
+Для проверки опубликованной версии нужны только Docker и Compose, JDK не требуется. Подготовьте `.env` как в варианте 1 и сохраните адреса образов `CONNECTHUB_IMAGE` и `CONNECTHUB_FRONTEND_IMAGE` из шаблона. Используйте конфигурацию готовых образов:
+
+```bash
+docker compose -f compose.aws.yml pull
+docker compose -f compose.aws.yml up -d
+docker compose -f compose.aws.yml ps
+```
+
+Страница доступна на `http://localhost:8082/`, PostgreSQL наружу не публикуется. Это отдельный Compose-проект `connecthub`, а обычный локальный `compose.yml` использует имя `connecthub-local`. Не запускайте оба одновременно на одном внешнем порту. Для остановки используйте `docker compose -f compose.aws.yml down`.
+
+### Тесты и HTTP-проверки в разных окружениях
+
+Без Docker выполняются 8 модульных тестов, 4 интеграционных пропускаются. При работающем Docker можно запустить все 12 тестов, включая отдельный PostgreSQL 19.0 через Testcontainers. Для этого не требуется предварительно запускать `compose.yml` или устанавливать PostgreSQL.
+
+Windows PowerShell:
+
+```powershell
+$env:RUN_INTEGRATION_TESTS = "true"
+.\gradlew.bat clean build jacocoTestReport
+```
+
+Linux/macOS:
+
+```bash
+RUN_INTEGRATION_TESTS=true ./gradlew clean build jacocoTestReport
+```
+
+Для запуска без Docker не задавайте эту переменную (в PowerShell можно выполнить `Remove-Item Env:RUN_INTEGRATION_TESTS -ErrorAction SilentlyContinue`, в Linux/macOS — `unset RUN_INTEGRATION_TESTS`). В `requests.http` выберите `@baseUrl`: `http://localhost:8080` при запуске backend из IDE, `http://localhost:8082` при запуске через Nginx или адрес AWS. Запрос главной страницы предназначен только для Nginx. Swagger пока требует стандартную авторизацию Spring Security: пользователь `user`, пароль из журнала запуска backend.
 
 ## Развёртывание на AWS
 
