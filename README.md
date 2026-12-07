@@ -88,6 +88,20 @@ Checkstyle проверяет Java-код приложения и тестов. 
 `bash ./gradlew lint` в Linux/macOS или `.\gradlew.bat lint` в Windows.
 Отчёты сохраняются в `build/reports/checkstyle/`.
 
+## Локальный анализ CodeQL
+
+Запускайте анализ вручную перед `git push`, чтобы проверить текущую рабочую копию, включая незакоммиченные изменения Java-кода. Как и `code-analysis.yml`, скрипт собирает базу CodeQL для Java/Kotlin при чистой компиляции кода приложения и тестов (`clean compileJava compileTestJava`) и запускает стандартный набор запросов GitHub Code Scanning (`java-code-scanning.qls`).
+
+1. В Linux (на Windows можно использовать WSL с Ubuntu) установите JDK 17 и добавьте `codeql` из [CodeQL Bundle](https://github.com/github/codeql-action/releases?q=codeql-bundle) в `PATH`. Для совпадения версий анализатора и запросов скачайте выпуск Bundle той же версии, которую `github/codeql-action/init` указывает в журнале workflow. Установку можно проверить командой `codeql version`.
+2. Пока доступна сеть, выполните `bash ./gradlew --no-daemon --no-build-cache clean compileJava compileTestJava`, чтобы Gradle Wrapper загрузил дистрибутив Gradle, плагины и зависимости. Если зависимости изменились, повторите этот шаг.
+3. Из корня проекта запустите:
+
+   ```bash
+   bash scripts/codeql-local.sh
+   ```
+
+Gradle работает с `--offline`, а CodeQL использует запросы из установленного Bundle. Отчёт последнего успешного анализа сохраняется в `.codeql/java.sarif` и не отправляется в GitHub. Его можно открыть в просмотрщике SARIF или посмотреть список находок в `runs[].results`. Код выхода `0` означает, что отчёт сформирован, даже если в нём есть находки.
+
 ## CI/CD
 
 | Workflow | Запуск | Назначение |
