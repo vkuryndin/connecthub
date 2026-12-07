@@ -82,11 +82,18 @@ Frontend пока представляет собой **статическую H
 
 Отчёты: `build/reports/tests/test/index.html` и `build/reports/jacoco/test/html/index.html`. Для ручной проверки API используется `requests.http`.
 
+## Линтинг
+
+Checkstyle проверяет Java-код приложения и тестов. Для запуска используйте
+`bash ./gradlew lint` в Linux/macOS или `.\gradlew.bat lint` в Windows.
+Отчёты сохраняются в `build/reports/checkstyle/`.
+
 ## CI/CD
 
 | Workflow | Запуск | Назначение |
 |---|---|---|
 | `ci.yml` | Push, Pull Request | Сборка JAR, все тесты, отчёты Gradle и JaCoCo, публикация артефакта `ci-reports` |
+| `lint.yml` | Push | Проверка Java-кода приложения и тестов с помощью Checkstyle |
 | `code-analysis.yml` | Вручную | Компиляция Java-кода и статический анализ GitHub CodeQL; результаты в Code scanning alerts |
 | `release.yml` | Вручную | Сборка и тестирование, создание образов backend и frontend, запуск с PostgreSQL, HTTP-проверки через Nginx, публикация проверенных образов в GHCR |
 

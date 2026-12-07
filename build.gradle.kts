@@ -1,5 +1,6 @@
 plugins {
     java
+    checkstyle
     jacoco
     id("org.springframework.boot") version "4.2.0"
 }
@@ -69,6 +70,16 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+checkstyle {
+    toolVersion = "10.26.1"
+}
+
+tasks.register("lint") {
+    group = "verification"
+    description = "Runs Checkstyle on production and test Java sources."
+    dependsOn(tasks.named("checkstyleMain"), tasks.named("checkstyleTest"))
 }
 
 jacoco {
