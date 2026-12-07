@@ -90,7 +90,7 @@ Frontend пока представляет собой **статическую H
 
 ## Варианты работы с проектом
 
-Выберите вариант под своё окружение. Для локальной разработки общий AWS-сервер не требуется.
+Поддерживаются следующие варианты запуска и разработки.
 
 | Вариант | Backend | PostgreSQL | Frontend |
 |---|---|---|---|
@@ -98,7 +98,7 @@ Frontend пока представляет собой **статическую H
 | 2. Разработка с локальным Docker | IDE / Gradle | Docker | — |
 | 3. Без Docker | IDE / Gradle | Локальная установка PostgreSQL | — |
 | 4. База на отдельной машине | IDE / Gradle | VM или другой сервер | — |
-| 5. Проверка готового релиза | Docker (GHCR) | Docker | Nginx в Docker (GHCR) |
+| 5. Локальный запуск опубликованного релиза | Docker (GHCR) | Docker | Nginx в Docker (GHCR) |
 
 Для сборки и разработки backend нужен JDK 17. Gradle отдельно устанавливать не нужно: используется Gradle Wrapper. Команды ниже выполняются из корня проекта. В Windows используется `.\gradlew.bat`, в Linux/macOS — `./gradlew`. Если требуется, в Linux/macOS выполните `chmod +x gradlew`.
 
@@ -180,9 +180,14 @@ Docker на компьютере разработчика не нужен. Postg
 
 Запускайте backend так же, как в варианте 3. У каждого разработчика должна быть своя база для разработки. Не направляйте локальные миграции на общую интеграционную БД AWS.
 
-### 5. Запуск готового релиза локально
+### 5. Локальный запуск опубликованного релиза
 
-Для проверки опубликованной версии нужны только Docker и Compose, JDK не требуется. Подготовьте `.env` как в варианте 1 и сохраните адреса образов `CONNECTHUB_IMAGE` и `CONNECTHUB_FRONTEND_IMAGE` из шаблона. Используйте конфигурацию готовых образов:
+Готовые Docker-образы ConnectHub загружаются из GitHub Container Registry (GHCR):
+
+- `ghcr.io/vkuryndin/connecthub:latest` — backend.
+- `ghcr.io/vkuryndin/connecthub-frontend:latest` — frontend (статический HTML).
+
+Для запуска опубликованной версии нужны только Docker и Docker Compose. Сборка исходного кода, установка JDK и Gradle не требуются. Подготовьте `.env` как в варианте 1 и сохраните адреса образов `CONNECTHUB_IMAGE` и `CONNECTHUB_FRONTEND_IMAGE` из шаблона. Для запуска используется `compose.aws.yml`:
 
 ```bash
 docker compose -f compose.aws.yml pull
