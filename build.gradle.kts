@@ -17,7 +17,14 @@ application {
 
 distributions { main { distributionBaseName.set("connecthub") } }
 
-repositories { mavenCentral() }
+repositories {
+    // Shared CI runners can hit Maven Central's per-IP download limit.
+    maven {
+        name = "GoogleCloudMavenCentral"
+        url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+    }
+    mavenCentral()
+}
 
 val swaggerVersion = "5.35.1"
 
