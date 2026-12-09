@@ -14,11 +14,14 @@ import org.connecthub.config.RequestValidator;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+/** Composition root: owns the server and the shared infrastructure resources. */
 public final class ConnectHubApplication implements AutoCloseable {
     private final DatabaseConfig database;
     private final Javalin server;
     private final RequestValidator validator;
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     private ConnectHubApplication(DatabaseConfig database, Javalin server, RequestValidator validator) {
         this.database = database;
@@ -49,6 +52,7 @@ public final class ConnectHubApplication implements AutoCloseable {
             RequestValidator requestValidator = validator;
             var indicator = new EnvironmentHealthIndicator(database.dataSource(), "connecthub", settings.environment(), build.version());
             server = Javalin.create(config -> {
+                config.http.prefer405over404 = true;
                 config.jsonMapper(new JavalinJackson3());
                 new GlobalExceptionHandler().register(config);
                 OpenApiConfig.register(config, build, moduleConfig.openApiPaths());
@@ -56,6 +60,7 @@ public final class ConnectHubApplication implements AutoCloseable {
                     boolean up = indicator.databaseUp();
                     ctx.status(up ? 200 : 503).json(Map.of("status", up ? "UP" : "DOWN"));
                 });
+                // Liveness describes the HTTP process; a database outage affects readiness only.
                 config.routes.get("/actuator/health/liveness", ctx -> ctx.json(Map.of("status", "UP")));
                 config.routes.get("/actuator/health/readiness", ctx -> {
                     boolean up = indicator.databaseUp();
@@ -73,25 +78,49 @@ public final class ConnectHubApplication implements AutoCloseable {
             server.start(settings.port());
             return new ConnectHubApplication(database, server, validator);
         } catch (RuntimeException | Error ex) {
-            try { if (server != null) server.stop(); }
-            finally {
-                try { if (validator != null) validator.close(); }
-                finally { database.close(); }
+            // Keep the startup failure as the primary exception even if cleanup also fails.
+            if (server != null) {
+                closeAfterFailure(ex, server::stop);
             }
+            if (validator != null) {
+                closeAfterFailure(ex, validator::close);
+            }
+            closeAfterFailure(ex, database::close);
             throw ex;
         }
     }
 
-    public int port() { return server.port(); }
-    public DatabaseConfig database() { return database; }
-    public RequestValidator validator() { return validator; }
+    private static void closeAfterFailure(Throwable failure, Runnable cleanup) {
+        try {
+            cleanup.run();
+        } catch (RuntimeException | Error cleanupFailure) {
+            if (cleanupFailure != failure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+        }
+    }
+
+    public int port() {
+        return server.port();
+    }
+
+    public DatabaseConfig database() {
+        return database;
+    }
+
+    public RequestValidator validator() {
+        return validator;
+    }
 
     @Override
     public void close() {
-        try { server.stop(); }
-        finally {
-            try { validator.close(); }
-            finally { database.close(); }
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        // Stop HTTP requests before releasing validation and database resources.
+        // Try-with-resources keeps the original failure if closing another resource fails.
+        try (database; validator) {
+            server.stop();
         }
     }
 }

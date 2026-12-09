@@ -5,18 +5,23 @@ import io.javalin.http.Context;
 import io.javalin.http.UnsupportedMediaTypeResponse;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import tools.jackson.core.JacksonException;
 
 /** Explicit Jakarta Bean Validation without a dependency on a server framework. */
 public final class RequestValidator implements AutoCloseable {
+    // Parameter interpolation is sufficient for DTO messages and avoids EL expressions in them.
     private final ValidatorFactory factory = Validation.byDefaultProvider().configure()
             .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory();
+    private final Validator validator = factory.getValidator();
 
     public <T> T validate(T value) {
-        var violations = factory.getValidator().validate(value);
-        if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
+        var violations = validator.validate(value);
+        if (!violations.isEmpty()) {
+            throw new ConstraintViolationException(violations);
+        }
         return value;
     }
 
@@ -38,10 +43,14 @@ public final class RequestValidator implements AutoCloseable {
         }
         // A JSON mapper can return null despite its declared non-null contract.
         //noinspection ConstantValue
-        if (value == null) throw new BadRequestResponse("Request body is required");
+        if (value == null) {
+            throw new BadRequestResponse("Request body is required");
+        }
         return validate(value);
     }
 
     @Override
-    public void close() { factory.close(); }
+    public void close() {
+        factory.close();
+    }
 }

@@ -23,6 +23,7 @@ val swaggerVersion = "5.35.1"
 
 dependencies {
     implementation("io.javalin:javalin:7.3.0")
+    compileOnly("org.jetbrains:annotations:13.0")
     implementation(platform("org.eclipse.jetty:jetty-bom:12.1.15"))
     implementation(platform("tools.jackson:jackson-bom:3.3.0"))
     implementation("tools.jackson.core:jackson-databind")
@@ -56,6 +57,7 @@ jacoco { toolVersion = "0.8.16" }
 
 val applicationVersion = project.version.toString()
 val buildInfoDirectory = layout.buildDirectory.dir("generated/build-info")
+// The same version is consumed by the HTTP diagnostics, OpenAPI and release tags.
 val generateBuildInfo = tasks.register("generateBuildInfo") {
     inputs.file(rootProject.file("VERSION"))
     inputs.property("swaggerVersion", swaggerVersion)

@@ -9,6 +9,7 @@ import org.connecthub.common.TransactionManager;
 
 import java.util.List;
 
+/** Owns the shared connection pool and Hibernate SessionFactory. */
 public final class DatabaseConfig implements AutoCloseable {
     private final HikariDataSource dataSource;
     private final SessionFactory sessionFactory;
@@ -26,6 +27,7 @@ public final class DatabaseConfig implements AutoCloseable {
         pool.setValidationTimeout(2000);
         dataSource = new HikariDataSource(pool);
         try {
+            // Migrate first, then validate the mapped schema before accepting HTTP traffic.
             Flyway.configure().dataSource(dataSource)
                     .locations(config.migrationLocations().toArray(String[]::new))
                     .load().migrate();
@@ -37,18 +39,33 @@ public final class DatabaseConfig implements AutoCloseable {
             sessionFactory = hibernate.buildSessionFactory();
             transactions = new TransactionManager(sessionFactory);
         } catch (RuntimeException | Error ex) {
-            dataSource.close();
+            try {
+                dataSource.close();
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (cleanupFailure != ex) {
+                    ex.addSuppressed(cleanupFailure);
+                }
+            }
             throw ex;
         }
     }
 
-    public HikariDataSource dataSource() { return dataSource; }
-    public SessionFactory sessionFactory() { return sessionFactory; }
-    public TransactionManager transactions() { return transactions; }
+    public HikariDataSource dataSource() {
+        return dataSource;
+    }
+
+    public SessionFactory sessionFactory() {
+        return sessionFactory;
+    }
+
+    public TransactionManager transactions() {
+        return transactions;
+    }
 
     @Override
     public void close() {
-        try { sessionFactory.close(); }
-        finally { dataSource.close(); }
+        try (dataSource) {
+            sessionFactory.close();
+        }
     }
 }

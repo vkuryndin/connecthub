@@ -146,6 +146,16 @@ class PostgreSqlIntegrationTest {
     }
 
     @Test
+    void repeatedCloseIsSafe() {
+        var instance = ConnectHubApplication.start(testSettings());
+        try (instance) {
+            instance.close();
+        }
+        assertTrue(instance.database().dataSource().isClosed());
+        assertFalse(instance.database().sessionFactory().isOpen());
+    }
+
+    @Test
     void closesResourcesAndPreservesDataAcrossApplicationRestart() throws Exception {
         try {
             org.connecthub.config.DatabaseConfig stoppedDatabase;

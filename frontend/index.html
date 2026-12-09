@@ -32,7 +32,7 @@
         #message { margin-top: 14px; font-size: 14px; }
         footer { text-align: center; color: #52657c; font-size: 14px; }
         @media (max-width: 480px) { main { margin: 24px auto; } section { padding: 16px; } dl { grid-template-columns: 1fr; } }
-            .status.unknown { color: #52657c; background: #edf1f6; }
+        .status.unknown { color: #52657c; background: #edf1f6; }
         .status-list { display: grid; gap: 0; margin-top: 12px; }
         .check { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #e8edf4; }
         .check:last-child { border-bottom: 0; }
@@ -191,8 +191,7 @@
             renderHealth('health', health);
             const hasDetails = renderEnvironment(environment);
             for (const [id, result] of [['liveness', liveness], ['readiness', readiness]]) {
-                if (result.error === 'HTTP 404') status(id, 'Не настроено');
-                else renderHealth(id, result);
+                renderHealth(id, result);
             }
             if (!hasDetails) status('database-status', 'UNKNOWN');
             const messages = [];
@@ -202,10 +201,12 @@
             else if (!hasDetails) messages.push('Подробности окружения недоступны.');
             else if (environment.body.status !== 'UP') messages.push('Диагностика: ' + environment.body.status + '.');
             for (const [name, result] of [['Liveness', liveness], ['Readiness', readiness]]) {
-                if (result.error && result.error !== 'HTTP 404') messages.push(name + ': ' + result.error + '.');
+                if (result.error) messages.push(name + ': ' + result.error + '.');
                 else if (result.body && result.body.status !== 'UP') messages.push(name + ': ' + result.body.status + '.');
             }
             byId('message').textContent = messages.join(' ');
+        } catch (error) {
+            show('message', 'Не удалось обработать результаты проверки.');
         } finally {
             show('updated', 'Последняя проверка: ' + new Date().toLocaleString('ru-RU'));
             button.disabled = false;

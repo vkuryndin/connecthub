@@ -4,6 +4,7 @@ import io.javalin.config.JavalinConfig;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
 import jakarta.validation.ConstraintViolationException;
+import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Comparator;
@@ -11,7 +12,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/** Maps HTTP and validation failures to a common Problem Details response. */
 public final class GlobalExceptionHandler {
+    private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     public void register(JavalinConfig config) {
         config.routes.exception(ConstraintViolationException.class, (ex, ctx) -> {
             var errors = ex.getConstraintViolations().stream()
@@ -28,7 +32,8 @@ public final class GlobalExceptionHandler {
                     ? ex.getMessage() : title(status)));
         });
         config.routes.exception(Exception.class, (ex, ctx) -> {
-            LoggerFactory.getLogger(GlobalExceptionHandler.class).error("Unhandled request failure: {}", ex.getClass().getSimpleName());
+            // Keep the stack trace in server logs; never send exception details in a 500 response.
+            LOG.error("Unhandled request failure", ex);
             write(ctx, problem(500, "Internal Server Error"));
         });
     }
@@ -56,7 +61,10 @@ public final class GlobalExceptionHandler {
             case 404 -> "Not Found";
             case 405 -> "Method Not Allowed";
             case 409 -> "Conflict";
+            case 413 -> "Content Too Large";
             case 415 -> "Unsupported Media Type";
+            case 422 -> "Unprocessable Content";
+            case 429 -> "Too Many Requests";
             case 503 -> "Service Unavailable";
             default -> status >= 500 ? "Internal Server Error" : "Request failed";
         };

@@ -25,6 +25,37 @@ Backend — модульный монолит на Java 17 и Javalin с REST AP
 
 Nginx обслуживает диагностическую HTML-страницу и проксирует запросы к backend. Пользовательские операции выполняются через REST API.
 
+### Схема архитектуры backend
+
+```mermaid
+flowchart TB
+    APP["ConnectHubApplication<br/>Запуск и жизненный цикл приложения"]
+    MOD["ModuleConfig / ApplicationModule<br/>Регистрация сущностей, маршрутов и OpenAPI"]
+
+    subgraph MODULES["Функциональные модули (планируемая реализация)"]
+        direction LR
+        USER["user<br/>HTTP Handlers · DTO<br/>Services · Repositories · Entities"]
+        REF["referral<br/>HTTP Handlers · DTO<br/>Services · Repositories · Entities"]
+        FRIEND["friendship<br/>HTTP Handlers · DTO<br/>Services · Repositories · Entities"]
+    end
+
+    COMMON["Общая инфраструктура<br/>TransactionManager<br/>RequestValidator<br/>GlobalExceptionHandler"]
+    DB["DatabaseConfig<br/>Hibernate ORM · HikariCP · Flyway"]
+    PG[(PostgreSQL)]
+
+    APP --> MOD
+    MOD --> USER
+    MOD --> REF
+    MOD --> FRIEND
+    USER --> COMMON
+    REF --> COMMON
+    FRIEND --> COMMON
+    COMMON --> DB
+    DB --> PG
+```
+
+Стрелки отражают логические связи между компонентами. Общая инфраструктура реализована в версии 0.2.0.
+
 ## Структура проекта
 
 ```text
@@ -80,7 +111,7 @@ Nginx обслуживает диагностическую HTML-страниц�
 
 ## Тестирование
 
-Подготовлено 77 автоматизированных тестов: 66 модульных и HTTP-тестов, 11 интеграционных тестов с PostgreSQL 19.0 через Testcontainers.
+Подготовлено 92 автоматизированных теста: 80 модульных и HTTP-тестов, 12 интеграционных тестов с PostgreSQL 19.0 через Testcontainers.
 
 Проверяются конфигурация приложения, валидация DTO, обработка ошибок, диагностика, OpenAPI и Swagger UI, регистрация модулей, запуск приложения, миграции Flyway, фиксация и откат транзакций, ограничения БД и сохранность данных после перезапуска.
 
@@ -99,7 +130,7 @@ CI и Release настроены на полный прогон тестов с 
 | `ci.yml` | Push, Pull Request | Сборка дистрибутива, все тесты, отчёты Gradle и JaCoCo, публикация артефакта `ci-reports` |
 | `code-analysis.yml` | Вручную | Компиляция Java-кода и статический анализ GitHub CodeQL; результаты в Code scanning alerts |
 | `security-scan.yml` | Вручную | OWASP Dependency-Check: рабочие и тестовые JAR, отчёты HTML и JSON, артефакт `security-reports` |
-| `release.yml` | Вручную | Сборка и тестирование, создание образов backend и frontend, запуск с PostgreSQL, HTTP-проверки через Nginx, публикация проверенных образов в GHCR |
+| `release.yml` | Вручную | Сборка и тестирование, создание образов backend и frontend, запуск с PostgreSQL, HTTP-проверки через Nginx, публикация проверенных образов в GHCR; отчёты и дистрибутив в `release-reports` |
 
 Security Scan запускается отдельно от CI и Release. База NVD загружается через зеркало Dependency-Check и кэшируется в GitHub Actions. Порог ошибки — CVSS 7.0. Настройка workflow выполнена; успешный прогон после исправления обновления NVD предстоит подтвердить.
 
@@ -218,7 +249,7 @@ docker compose -f compose.aws.yml ps
 
 ### Тесты и HTTP-проверки в разных окружениях
 
-Без Docker выполняются 66 тестов, 11 интеграционных пропускаются. Для полного прогона из 77 тестов нужен работающий Docker: Testcontainers самостоятельно запускает PostgreSQL 19.0 с тестовыми миграциями.
+Без Docker выполняются 80 тестов, 12 интеграционных пропускаются. Для полного прогона из 92 тестов нужен работающий Docker: Testcontainers самостоятельно запускает PostgreSQL 19.0 с тестовыми миграциями.
 
 Windows PowerShell:
 
@@ -233,7 +264,7 @@ Linux/macOS:
 RUN_INTEGRATION_TESTS=true ./gradlew clean build jacocoTestReport
 ```
 
-Для запуска без Docker удалите переменную `RUN_INTEGRATION_TESTS` и выполните ту же Gradle-команду. В PowerShell: `Remove-Item Env:RUN_INTEGRATION_TESTS -ErrorAction SilentlyContinue`, в Linux/macOS: `unset RUN_INTEGRATION_TESTS`. В `requests.http` выберите `@baseUrl`: `http://localhost:8080` при запуске backend из IDE, `http://localhost:8082` при запуске через Nginx или адрес AWS. Запрос главной страницы предназначен только для Nginx. Swagger доступен без авторизации.
+Для запуска без Docker удалите переменную `RUN_INTEGRATION_TESTS` и выполните ту же Gradle-команду. В PowerShell: `Remove-Item Env:RUN_INTEGRATION_TESTS -ErrorAction SilentlyContinue`, в Linux/macOS: `unset RUN_INTEGRATION_TESTS`. В `requests.http` выберите `@baseUrl`: `http://localhost:8080` при запуске backend из IDE, `http://localhost:8082` при запуске через Nginx или адрес AWS. При запуске backend из IDE пропускайте запрос главной страницы и favicon. Swagger доступен без авторизации.
 
 ## Развёртывание на AWS
 
@@ -281,15 +312,15 @@ docker compose -f compose.aws.yml ps
 | Health Check | [/actuator/health](http://3.79.152.70:8082/actuator/health) |
 | Диагностика окружения | [/actuator/health/environment](http://3.79.152.70:8082/actuator/health/environment) |
 
-Диагностика, Swagger UI и OpenAPI доступны без авторизации.
+Диагностика, Swagger UI и OpenAPI доступны без авторизации. Интеграционный сервер предназначен для демонстрации на синтетических данных; доступ к подробной диагностике в рабочей среде следует ограничивать.
 
 ## Правила разработки
 
 1. **Структура кода.** Размещать сущности, DTO, репозитории, сервисы и HTTP-обработчики в соответствующих функциональных пакетах `user`, `referral` и `friendship`. Зависимости передавать через конструкторы. Модель данных и контракт API согласовывать до реализации связанных операций.
 2. **Транзакции.** Использовать `TransactionManager.execute(session -> ...)` на уровне сервиса. Все репозитории одной бизнес-операции получают общую `Session`. Создание пользователя и реферальной связи, принятие заявки и создание дружбы выполняются атомарно. Открытие сессии, commit и rollback выполняет Hibernate. Вложенные вызовы `execute` создают отдельные транзакции, поэтому связанные действия объединяются в одном вызове. DTO формировать внутри транзакции; успешный HTTP-ответ отправлять после её завершения.
 3. **Валидация.** Для JSON-запросов использовать `RequestValidator.readBody(ctx, Dto.class)` и аннотации Jakarta Validation. Проверки прав, существования объектов и бизнес-ограничений выполнять в сервисах.
-4. **Ошибки API.** Использовать общий `GlobalExceptionHandler` и исключения Javalin: `BadRequestResponse` (400), `UnauthorizedResponse` (401), `ForbiddenResponse` (403), `NotFoundResponse` (404), `ConflictResponse` (409), `UnsupportedMediaTypeResponse` (415). Известные нарушения ограничений БД обрабатывать после отката транзакции. Непредвиденные ошибки возвращаются как 500 с нейтральным описанием.
-5. **Подключение модулей.** Реализовать `ApplicationModule`: перечислить JPA-сущности в `entities()`, зарегистрировать маршруты под `/api/` в `registerRoutes()` и описать их в `openApiPaths()`. Добавить модуль в список в `ConnectHubApplication.start(ApplicationConfig settings)`.
-6. **OpenAPI и права доступа.** Описание каждой операции включает HTTP-метод, параметры, запрос, ответы и ошибки. Для защищённых операций указывать обязательный заголовок `X-User-Id`. Проверять существование пользователя и его право на конкретное действие. Идентификация через заголовок предназначена для учебного прототипа; регистрация остаётся открытой.
+4. **Ошибки API.** Использовать общий `GlobalExceptionHandler` и исключения Javalin: `BadRequestResponse` (400), `UnauthorizedResponse` (401), `ForbiddenResponse` (403), `NotFoundResponse` (404), `ConflictResponse` (409), `UnsupportedMediaTypeResponse` (415). Известные нарушения ограничений БД обрабатывать после отката транзакции. Непредвиденные ошибки возвращаются как 500 с нейтральным описанием; детали остаются в серверном журнале. Пароли и другие секреты не включать в исключения и сообщения журнала.
+5. **Подключение модулей.** Реализовать `ApplicationModule`: перечислить JPA-сущности в `entities()`, зарегистрировать маршруты под `/api/` в `registerRoutes()` и описать их в `openApiPaths()` (HTTP-методы в нижнем регистре, неизменяемые описания). Добавить модуль в список в `ConnectHubApplication.start(ApplicationConfig settings)`.
+6. **OpenAPI и права доступа.** Описание каждой операции включает HTTP-метод, параметры, запрос, ответы и ошибки. Текущий OpenAPI-контракт объединяет `paths`; схемы DTO описываются непосредственно в операциях. Для защищённых операций указывать обязательный заголовок `X-User-Id`. Проверять существование пользователя и его право на конкретное действие. Идентификация через заголовок предназначена для учебного прототипа; регистрация остаётся открытой.
 7. **Миграции.** Размещать SQL-файлы в `src/main/resources/db/migration/` с именами `V1__description.sql`, `V2__description.sql` и далее. Согласовывать номера, изменения схемы оформлять новыми миграциями. Ограничения целостности задавать в SQL. Тестовые миграции хранить в `src/test/resources/db/test-migration/`.
 8. **Тесты и совместная работа.** Дополнять JUnit-тесты проверками HTTP-ответов, прав, повторных запросов и состояния БД. Использовать Mockito и Testcontainers, добавлять примеры запросов в `requests.http`. Перед отправкой изменений выполнять сборку и тесты. Изменения общих компонентов, зависимостей, CI/CD и версии согласовывать с командой.

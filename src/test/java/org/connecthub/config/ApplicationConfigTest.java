@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -16,6 +17,58 @@ class ApplicationConfigTest {
 
     private ApplicationConfig config(String password, int port, List<String> locations) {
         return new ApplicationConfig(URL, "testuser", password, "test", port, locations);
+    }
+
+    @Test
+    void readsEnvironmentDefaults() {
+        var config = ApplicationConfig.fromEnvironment(Map.of("DB_PASSWORD", PASSWORD));
+        assertEquals("jdbc:postgresql://localhost:5432/connecthub", config.databaseUrl());
+        assertEquals("appuser", config.databaseUsername());
+        assertEquals("local", config.environment());
+        assertEquals(8080, config.port());
+        assertEquals(List.of("classpath:db/migration"), config.migrationLocations());
+    }
+
+    @Test
+    void readsEnvironmentOverrides() {
+        var config = ApplicationConfig.fromEnvironment(Map.of("DB_URL", URL, "DB_USERNAME", "testuser",
+                "DB_PASSWORD", PASSWORD, "APP_ENV", "test", "SERVER_PORT", "12345"));
+        assertEquals(URL, config.databaseUrl());
+        assertEquals("testuser", config.databaseUsername());
+        assertEquals(PASSWORD, config.databasePassword());
+        assertEquals("test", config.environment());
+        assertEquals(12345, config.port());
+    }
+
+    @Test
+    void rejectsNonNumericServerPort() {
+        var error = assertThrows(IllegalArgumentException.class, () -> ApplicationConfig.fromEnvironment(
+                Map.of("DB_PASSWORD", PASSWORD, "SERVER_PORT", "invalid")));
+        assertEquals("Invalid SERVER_PORT", error.getMessage());
+    }
+
+    @Test
+    void rejectsBlankDatabaseUrl() {
+        assertThrows(IllegalArgumentException.class, () -> ApplicationConfig.fromEnvironment(
+                Map.of("DB_PASSWORD", PASSWORD, "DB_URL", " ")));
+    }
+
+    @Test
+    void rejectsNonPostgreSqlUrl() {
+        assertThrows(IllegalArgumentException.class, () -> ApplicationConfig.fromEnvironment(
+                Map.of("DB_PASSWORD", PASSWORD, "DB_URL", "jdbc:h2:mem:test")));
+    }
+
+    @Test
+    void rejectsBlankDatabaseUsername() {
+        assertThrows(IllegalArgumentException.class, () -> ApplicationConfig.fromEnvironment(
+                Map.of("DB_PASSWORD", PASSWORD, "DB_USERNAME", " ")));
+    }
+
+    @Test
+    void rejectsBlankApplicationEnvironment() {
+        assertThrows(IllegalArgumentException.class, () -> ApplicationConfig.fromEnvironment(
+                Map.of("DB_PASSWORD", PASSWORD, "APP_ENV", " ")));
     }
 
     @Test

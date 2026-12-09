@@ -68,6 +68,24 @@ class ModuleConfigTest {
     }
 
     @Test
+    void rejectsPathOutsideApiNamespace() {
+        assertThrows(IllegalArgumentException.class, () -> new ModuleConfig(List.of(
+                module(List.of(), Map.of("/actuator/health", Map.of("get", operation("Read")))))));
+    }
+
+    @Test
+    void rejectsUppercaseHttpMethod() {
+        assertThrows(IllegalArgumentException.class, () -> new ModuleConfig(List.of(
+                module(List.of(), Map.of("/api/example", Map.of("GET", operation("Read")))))));
+    }
+
+    @Test
+    void rejectsNonObjectOperation() {
+        assertThrows(IllegalArgumentException.class, () -> new ModuleConfig(List.of(
+                module(List.of(), Map.of("/api/example", Map.of("get", "invalid"))))));
+    }
+
+    @Test
     void rejectsDuplicateOpenApiOperation() {
         var paths = Map.of("/api/example", Map.<String, Object>of("get", operation("Read")));
         var failure = assertThrows(IllegalArgumentException.class, () -> new ModuleConfig(List.of(

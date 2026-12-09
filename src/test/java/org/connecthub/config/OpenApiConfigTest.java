@@ -68,6 +68,7 @@ class OpenApiConfigTest {
         assertEquals(200, response.statusCode());
         assertTrue(response.headers().firstValue("Content-Type").orElse("").startsWith("application/yaml"));
         Map<?, ?> yaml = new YAMLMapper().readValue(body(response), Map.class);
+        assertEquals(new JSONObject(body(get("/v3/api-docs"))).toMap(), yaml);
         assertEquals(OpenApiConfig.specification(build), yaml);
     }
 
@@ -93,6 +94,7 @@ class OpenApiConfigTest {
         String html = body(response);
         assertTrue(html.contains("SwaggerUIBundle"));
         assertTrue(html.contains("/v3/api-docs"));
+        assertTrue(html.contains("validatorUrl: null"));
         for (String asset : new String[]{"swagger-ui.css", "swagger-ui-bundle.js", "swagger-ui-standalone-preset.js", "favicon-32x32.png"}) {
             assertTrue(html.contains("/swagger-ui/" + asset), asset);
         }

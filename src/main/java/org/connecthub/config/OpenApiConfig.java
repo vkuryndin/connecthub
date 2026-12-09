@@ -3,11 +3,12 @@ package org.connecthub.config;
 import io.javalin.config.JavalinConfig;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
 public final class OpenApiConfig {
     private OpenApiConfig() { }
@@ -27,10 +28,13 @@ public final class OpenApiConfig {
     }
 
     public static void register(JavalinConfig config, BuildInfo build, Map<String, Map<String, Object>> paths) {
+        // Both formats use the same startup snapshot of the module contract.
         var specification = specification(build, paths);
-        config.routes.get("/v3/api-docs", ctx -> ctx.json(specification));
-        config.routes.get("/v3/api-docs.yaml", ctx -> ctx.contentType("application/yaml")
-                .result(new YAMLMapper().writeValueAsString(specification).getBytes(StandardCharsets.UTF_8)));
+        byte[] json = new JsonMapper().writeValueAsBytes(specification);
+        byte[] yaml = new YAMLMapper().writeValueAsString(specification).getBytes(StandardCharsets.UTF_8);
+        config.routes.get("/v3/api-docs", ctx -> ctx.contentType("application/json").result(json));
+        config.routes.get("/v3/api-docs.yaml", ctx -> ctx.contentType("application/yaml; charset=UTF-8")
+                .result(yaml));
         config.routes.get("/v3/api-docs/swagger-config", ctx -> ctx.json(Map.of("url", "/v3/api-docs")));
         config.routes.get("/swagger-ui.html", ctx -> ctx.redirect("/swagger-ui/index.html"));
         config.routes.get("/swagger-ui/index.html", ctx -> ctx.html("""
@@ -41,7 +45,7 @@ public final class OpenApiConfig {
                 <body><div id="swagger-ui"></div>
                 <script src="/swagger-ui/swagger-ui-bundle.js"></script>
                 <script src="/swagger-ui/swagger-ui-standalone-preset.js"></script>
-                <script>window.onload = function () { SwaggerUIBundle({url: '/v3/api-docs', dom_id: '#swagger-ui', presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset], layout: 'StandaloneLayout'}); };</script>
+                <script>window.onload = function () { SwaggerUIBundle({url: '/v3/api-docs', validatorUrl: null, dom_id: '#swagger-ui', presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset], layout: 'StandaloneLayout'}); };</script>
                 </body></html>
                 """));
         asset(config, build, "swagger-ui.css", "text/css");
@@ -57,7 +61,9 @@ public final class OpenApiConfig {
     private static void serve(Context ctx, BuildInfo build, String file, String type) throws IOException {
         String path = "/META-INF/resources/webjars/swagger-ui/" + build.swaggerVersion() + "/" + file;
         try (var stream = OpenApiConfig.class.getResourceAsStream(path)) {
-            if (stream == null) throw new NotFoundResponse();
+            if (stream == null) {
+                throw new NotFoundResponse();
+            }
             ctx.contentType(type).result(stream.readAllBytes());
         }
     }

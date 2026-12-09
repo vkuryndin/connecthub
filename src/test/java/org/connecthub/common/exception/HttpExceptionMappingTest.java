@@ -25,8 +25,10 @@ class HttpExceptionMappingTest {
     @BeforeAll
     static void start() {
         server = Javalin.create(config -> {
+            config.http.prefer405over404 = true;
             config.jsonMapper(new JavalinJackson3());
             new GlobalExceptionHandler().register(config);
+            config.routes.post("/write-only", ctx -> ctx.status(204));
             config.routes.get("/missing", ctx -> { throw new NotFoundResponse(); });
             config.routes.get("/failure", ctx -> { throw new IllegalStateException("private diagnostic details"); });
         });
@@ -55,6 +57,16 @@ class HttpExceptionMappingTest {
     }
 
     @Test
+    void mapsUnknownRouteToProblemJson() throws Exception {
+        assertEquals("Not Found", getProblem("/unknown-route", 404).getString("title"));
+    }
+
+    @Test
+    void mapsUnsupportedHttpMethodToProblemJson() throws Exception {
+        assertEquals("Method Not Allowed", getProblem("/write-only", 405).getString("title"));
+    }
+
+    @Test
     void mapsUnexpectedExceptionWithoutLeakingDetails() throws Exception {
         var problem = getProblem("/failure", 500);
         assertEquals("Internal Server Error", problem.getString("title"));
@@ -66,7 +78,8 @@ class HttpExceptionMappingTest {
     @ParameterizedTest
     @CsvSource({"400,Bad Request", "401,Unauthorized", "403,Forbidden", "404,Not Found",
             "405,Method Not Allowed", "409,Conflict", "415,Unsupported Media Type", "503,Service Unavailable",
-            "500,Internal Server Error", "422,Request failed"})
+            "500,Internal Server Error", "422,Unprocessable Content",
+            "413,Content Too Large", "429,Too Many Requests"})
     void mapsProblemTitlesForSupportedStatusCodes(int status, String title) {
         var problem = GlobalExceptionHandler.problem(status, "Example detail");
         assertEquals(status, problem.get("status"));

@@ -121,7 +121,7 @@ jobs:
           docker push "$IMAGE_NAME:latest"
           docker push "$FRONTEND_IMAGE_NAME:latest"
           docker logout ghcr.io
-      - name: Upload reports and JAR
+      - name: Upload reports and distribution
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -130,4 +130,5 @@ jobs:
             build/reports/
             build/test-results/
             build/libs/connecthub.jar
+            build/install/connecthub/
           if-no-files-found: warn

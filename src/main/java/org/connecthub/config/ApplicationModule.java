@@ -8,10 +8,12 @@ import java.util.Map;
 
 /** Explicit registration of a functional module, without classpath scanning or DI. */
 public interface ApplicationModule {
+    /** Entity classes required by this module, registered before schema validation. */
     List<Class<?>> entities();
 
+    /** Wire repositories and services through constructors, then register HTTP handlers. */
     void registerRoutes(JavalinConfig config, TransactionManager transactions, RequestValidator validator);
 
-    /** OpenAPI paths, keyed by URL and then by lowercase HTTP method. */
+    /** OpenAPI paths under /api/, keyed by URL and lowercase HTTP method. Use immutable descriptions. */
     Map<String, Map<String, Object>> openApiPaths();
 }

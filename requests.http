@@ -52,6 +52,16 @@ Accept: text/html
     });
 %}
 
+### Иконка вкладки (только Docker Compose / AWS, через Nginx)
+GET {{baseUrl}}/favicon.svg
+Accept: image/svg+xml
+
+> {%
+    client.test("Favicon is available", function () {
+        client.assert(response.status === 200);
+    });
+%}
+
 ### Swagger UI
 GET {{baseUrl}}/swagger-ui/index.html
 Accept: text/html
@@ -93,4 +103,14 @@ Accept: application/json
 
 > {%
     client.test("OpenAPI version", function () { client.assert(response.status === 200 && response.body.info.title === "ConnectHub API" && /^\d+\.\d+\.\d+$/.test(response.body.info.version)); });
+%}
+
+### OpenAPI YAML
+GET {{baseUrl}}/v3/api-docs.yaml
+Accept: application/yaml
+
+> {%
+    client.test("OpenAPI YAML is available", function () {
+        client.assert(response.status === 200);
+    });
 %}

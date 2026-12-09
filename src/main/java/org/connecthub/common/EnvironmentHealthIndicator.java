@@ -1,17 +1,17 @@
 package org.connecthub.common;
 
 import javax.sql.DataSource;
-import java.sql.SQLException;
-import java.util.LinkedHashMap;
-
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.net.UnknownHostException;
+import java.sql.SQLException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
+/** Lightweight readiness check and detailed diagnostics for the integration environment. */
 public class EnvironmentHealthIndicator {
 
     private static final String DATABASE_QUERY = """
@@ -62,7 +62,9 @@ public class EnvironmentHealthIndicator {
              var statement = connection.prepareStatement(DATABASE_QUERY)) {
             statement.setQueryTimeout(3);
             try (var rows = statement.executeQuery()) {
-                if (!rows.next()) throw new SQLException("Missing database metadata");
+                if (!rows.next()) {
+                    throw new SQLException("Missing database metadata");
+                }
                 Map<String, Object> database = new LinkedHashMap<>();
                 for (String column : List.of("name", "version", "server_address", "server_port", "client_address")) {
                     database.put(column, rows.getObject(column));
@@ -71,6 +73,7 @@ public class EnvironmentHealthIndicator {
                 return new Health("UP", details);
             }
         } catch (SQLException ex) {
+            // Preserve runtime details without returning connection strings or SQL errors.
             details.put("database", Map.of("status", "DOWN"));
             return new Health("DOWN", details);
         }
