@@ -1,7 +1,6 @@
 package org.connecthub;
 
 import io.javalin.Javalin;
-import io.javalin.json.JavalinJackson3;
 import org.connecthub.common.EnvironmentHealthIndicator;
 import org.connecthub.common.exception.GlobalExceptionHandler;
 import org.connecthub.common.logging.HttpRequestLogging;
@@ -12,6 +11,9 @@ import org.connecthub.config.DatabaseConfig;
 import org.connecthub.config.ModuleConfig;
 import org.connecthub.config.OpenApiConfig;
 import org.connecthub.config.RequestValidator;
+import org.connecthub.friendship.FriendshipModule;
+import org.connecthub.referral.ReferralModule;
+import org.connecthub.user.UserModule;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,8 +43,7 @@ public final class ConnectHubApplication implements AutoCloseable {
     }
 
     public static ConnectHubApplication start(ApplicationConfig settings) {
-        // Register user, referral and friendship modules here as they are implemented.
-        return start(settings, List.of());
+        return start(settings, List.of(new UserModule(), new ReferralModule(), new FriendshipModule()));
     }
 
     public static ConnectHubApplication start(ApplicationConfig settings, List<ApplicationModule> modules) {
@@ -58,7 +59,7 @@ public final class ConnectHubApplication implements AutoCloseable {
             var indicator = new EnvironmentHealthIndicator(database.dataSource(), "connecthub", settings.environment(), build.version());
             server = Javalin.create(config -> {
                 config.http.prefer405over404 = true;
-                config.jsonMapper(new JavalinJackson3());
+                config.jsonMapper(RequestValidator.apiJsonMapper());
                 HttpRequestLogging.register(config);
                 new GlobalExceptionHandler().register(config);
                 OpenApiConfig.register(config, build, moduleConfig.openApiPaths());
