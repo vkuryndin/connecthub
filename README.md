@@ -15,7 +15,7 @@ docker compose run --rm --build tests
 
 Вторая команда запускает JUnit, интеграционные проверки и JaCoCo внутри контейнера. Тесты обращаются к отдельному PostgreSQL и проверяют собранный сервис через Nginx. После работы выполните `docker compose --profile test down`. Данные рабочего стенда сохраняются в именованном томе.
 
-[Интерфейсы модулей, пять задач и правила работы](docs/TEAM.md) · [Целевой OpenAPI](src/main/resources/api/openapi.yaml)
+[Старт команды и пять персональных задач](docs/TEAM.md) · [Правила разработки, логирования и тестов](docs/DEVELOPMENT.md) · [Целевой OpenAPI](src/main/resources/api/openapi.yaml)
 
 ## Технологический стек
 
