@@ -20,6 +20,8 @@ public final class GlobalExceptionHandler {
                     .toList();
             write(ctx, validationProblem(errors));
         });
+        config.routes.exception(io.javalin.validation.ValidationException.class, (ex, ctx) ->
+                write(ctx, problem(400, "Request validation failed")));
         config.routes.exception(HttpResponseException.class, (ex, ctx) -> {
             int status = ex.getStatus();
             write(ctx, problem(status, status < 500 && ex.getMessage() != null && !ex.getMessage().isBlank()

@@ -1,0 +1,48 @@
+package org.connecthub.common;
+
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.junit.jupiter.api.Test;
+
+import java.util.function.Function;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class TransactionManagerTest {
+    @Test
+    void delegatesWorkToHibernateAndReturnsResult() {
+        var factory = mock(SessionFactory.class);
+        var session = mock(Session.class);
+        Function<Session, String> work = current -> {
+            assertSame(session, current);
+            return "result";
+        };
+        when(factory.fromTransaction(work)).thenAnswer(invocation -> work.apply(session));
+        assertEquals("result", new TransactionManager(factory).execute(work));
+        verify(factory).fromTransaction(work);
+        verifyNoMoreInteractions(factory);
+    }
+
+    @Test
+    void propagatesTransactionFailureUnchanged() {
+        var factory = mock(SessionFactory.class);
+        Function<Session, String> work = session -> "result";
+        var failure = new IllegalStateException("database failure");
+        when(factory.fromTransaction(work)).thenThrow(failure);
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> new TransactionManager(factory).execute(work)));
+    }
+
+    @Test
+    void rejectsNullFactory() {
+        assertThrows(NullPointerException.class, () -> new TransactionManager(null));
+    }
+
+    @Test
+    void rejectsNullWorkWithoutOpeningTransaction() {
+        var factory = mock(SessionFactory.class);
+        assertThrows(NullPointerException.class, () -> new TransactionManager(factory).execute(null));
+        verifyNoInteractions(factory);
+    }
+}

@@ -10,9 +10,11 @@ jobs:
     env:
       ODC_VERSION: '13.0.0'
       ODC_SHA256: '44d920d1ec03e948df862a253f0912782a31b9beee8a7c8895b9cb95760176ed'
-      ODC_DATA: ${{ runner.temp }}/odc-data
-      ODC_HOME: ${{ runner.temp }}/dependency-check
     steps:
+      - name: Initialize scanner paths
+        shell: bash
+        run: |
+          printf '%s\n' "ODC_DATA=$RUNNER_TEMP/odc-data" "ODC_HOME=$RUNNER_TEMP/dependency-check" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false

@@ -1,7 +1,12 @@
 package org.connecthub;
 
+import io.javalin.config.JavalinConfig;
+import org.connecthub.common.TransactionManager;
 import org.connecthub.config.ApplicationConfig;
+import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.BuildInfo;
+import org.connecthub.config.RequestValidator;
+import org.hibernate.Session;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -17,6 +22,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -32,7 +39,8 @@ class PostgreSqlIntegrationTest {
     @BeforeAll
     static void start() {
         app = ConnectHubApplication.start(new ApplicationConfig(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
-                POSTGRES.getPassword(), "test", 0, List.of("classpath:db/migration", "classpath:db/test-migration")));
+                POSTGRES.getPassword(), "test", 0, List.of("classpath:db/migration", "classpath:db/test-migration")),
+                List.of(new ProbeModule()));
     }
     @AfterAll
     static void stop() { if (app != null) app.close(); }
@@ -167,6 +175,108 @@ class PostgreSqlIntegrationTest {
                  var statement = connection.prepareStatement("DELETE FROM connecthub_test_migration_probe WHERE id = 2")) {
                 statement.executeUpdate();
             }
+        }
+    }
+
+    // A test-only module uses the existing Flyway probe table. It is not registered in production.
+    private static final class ProbeModule implements ApplicationModule {
+        public List<Class<?>> entities() { return List.of(InfrastructureProbe.class); }
+
+        public void registerRoutes(JavalinConfig config, TransactionManager transactions, RequestValidator validator) {
+            config.routes.get("/api/test-probe", ctx -> ctx.json(Map.of("value", transactions.execute(session ->
+                    session.find(InfrastructureProbe.class, 1).getValue()))));
+        }
+
+        public Map<String, Map<String, Object>> openApiPaths() {
+            return Map.of("/api/test-probe", Map.of("get", Map.of("responses",
+                    Map.of("200", Map.of("description", "Test probe")))));
+        }
+    }
+
+    @Test
+    void registersModuleEntitiesRoutesAndApiDescription() throws Exception {
+        assertNotNull(app.database().sessionFactory().getMetamodel().entity(InfrastructureProbe.class));
+        assertEquals("ok", getJson("/api/test-probe").getString("value"));
+        assertTrue(getJson("/v3/api-docs").getJSONObject("paths")
+                .getJSONObject("/api/test-probe").has("get"));
+    }
+
+    @Test
+    void commitsBothChangesAndClosesSession() throws Exception {
+        var usedSession = new AtomicReference<Session>();
+        try {
+            String result = app.database().transactions().execute(session -> {
+                usedSession.set(session);
+                assertTrue(session.getTransaction().isActive());
+                session.persist(new InfrastructureProbe(31, "first"));
+                session.persist(new InfrastructureProbe(32, "second"));
+                return "committed";
+            });
+            assertEquals("committed", result);
+            assertFalse(usedSession.get().isOpen());
+            assertEquals(2L, query("SELECT count(*) FROM connecthub_test_migration_probe WHERE id IN (31,32)"));
+            app.database().transactions().execute(session -> {
+                assertNotSame(usedSession.get(), session);
+                assertEquals("first", session.find(InfrastructureProbe.class, 31).getValue());
+                assertEquals("second", session.find(InfrastructureProbe.class, 32).getValue());
+                return null;
+            });
+        } finally { deleteProbes(31, 32); }
+    }
+
+    @Test
+    void rollsBackFlushedChangesWhenBusinessOperationFails() throws Exception {
+        var usedSession = new AtomicReference<Session>();
+        var failure = new IllegalStateException("business failure");
+        try {
+            assertSame(failure, assertThrows(IllegalStateException.class, () ->
+                    app.database().transactions().execute(session -> {
+                        usedSession.set(session);
+                        session.persist(new InfrastructureProbe(41, "first"));
+                        session.persist(new InfrastructureProbe(42, "second"));
+                        session.flush();
+                        throw failure;
+                    })));
+            assertNotNull(usedSession.get());
+            assertFalse(usedSession.get().isOpen());
+            assertEquals(0L, query("SELECT count(*) FROM connecthub_test_migration_probe WHERE id IN (41,42)"));
+        } finally { deleteProbes(41, 42); }
+    }
+
+    @Test
+    void rollsBackEarlierWriteWhenDatabaseConstraintFailsAtCommit() throws Exception {
+        var usedSession = new AtomicReference<Session>();
+        try {
+            var failure = assertThrows(RuntimeException.class, () ->
+                    app.database().transactions().execute(session -> {
+                        usedSession.set(session);
+                        session.persist(new InfrastructureProbe(51, "first"));
+                        session.flush();
+                        // ID 1 already exists. Hibernate flushes this insert on commit.
+                        session.persist(new InfrastructureProbe(1, "duplicate"));
+                        return null;
+                    }));
+            assertTrue(isUniqueViolation(failure), () -> "Expected SQLSTATE 23505: " + failure);
+            assertNotNull(usedSession.get());
+            assertFalse(usedSession.get().isOpen());
+            assertEquals(0L, query("SELECT count(*) FROM connecthub_test_migration_probe WHERE id = 51"));
+            assertEquals("ok", query("SELECT value FROM connecthub_test_migration_probe WHERE id = 1"));
+        } finally { deleteProbes(51, 52); }
+    }
+
+    private static boolean isUniqueViolation(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql && "23505".equals(sql.getSQLState())) return true;
+        }
+        return false;
+    }
+
+    private void deleteProbes(int first, int second) throws Exception {
+        try (var connection = app.database().dataSource().getConnection();
+             var statement = connection.prepareStatement("DELETE FROM connecthub_test_migration_probe WHERE id IN (?,?)")) {
+            statement.setInt(1, first);
+            statement.setInt(2, second);
+            statement.executeUpdate();
         }
     }
 }

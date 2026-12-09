@@ -5,25 +5,32 @@ import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import tools.jackson.dataformat.yaml.YAMLMapper;
-import java.nio.charset.StandardCharsets;
 
 public final class OpenApiConfig {
     private OpenApiConfig() { }
 
     public static Map<String, Object> specification(BuildInfo build) {
-        // Domain endpoints will be added to the specification with their implementation.
+        return specification(build, Map.of());
+    }
+
+    public static Map<String, Object> specification(BuildInfo build, Map<String, Map<String, Object>> paths) {
         return Map.of("openapi", "3.1.0", "info", Map.of(
                 "title", "ConnectHub API", "version", build.version(),
-                "description", "Сервис друзей и реферальных приглашений"), "paths", Map.of());
+                "description", "Сервис друзей и реферальных приглашений"), "paths", Map.copyOf(paths));
     }
 
     public static void register(JavalinConfig config, BuildInfo build) {
-        config.routes.get("/v3/api-docs", ctx -> ctx.json(specification(build)));
+        register(config, build, Map.of());
+    }
+
+    public static void register(JavalinConfig config, BuildInfo build, Map<String, Map<String, Object>> paths) {
+        var specification = specification(build, paths);
+        config.routes.get("/v3/api-docs", ctx -> ctx.json(specification));
         config.routes.get("/v3/api-docs.yaml", ctx -> ctx.contentType("application/yaml")
-                .result(new YAMLMapper().writeValueAsString(specification(build))
-                        .getBytes(StandardCharsets.UTF_8)));
+                .result(new YAMLMapper().writeValueAsString(specification).getBytes(StandardCharsets.UTF_8)));
         config.routes.get("/v3/api-docs/swagger-config", ctx -> ctx.json(Map.of("url", "/v3/api-docs")));
         config.routes.get("/swagger-ui.html", ctx -> ctx.redirect("/swagger-ui/index.html"));
         config.routes.get("/swagger-ui/index.html", ctx -> ctx.html("""
