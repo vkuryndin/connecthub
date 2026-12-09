@@ -2,6 +2,7 @@ package org.connecthub;
 
 import io.javalin.config.JavalinConfig;
 import org.connecthub.common.TransactionManager;
+import org.connecthub.common.logging.HttpRequestLogging;
 import org.connecthub.config.ApplicationConfig;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.BuildInfo;
@@ -23,6 +24,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -71,6 +73,19 @@ class PostgreSqlIntegrationTest {
         assertEquals(200, get("/swagger-ui/swagger-ui-bundle.js").statusCode());
         assertEquals(200, get("/swagger-ui/swagger-ui.css").statusCode());
     }
+    @Test
+    void returnsUniqueRequestIdsFromApplication() throws Exception {
+        var first = get("/actuator/health");
+        var second = get("/actuator/health");
+        assertEquals(200, first.statusCode());
+        assertEquals(200, second.statusCode());
+        String firstId = first.headers().firstValue(HttpRequestLogging.HEADER).orElseThrow();
+        String secondId = second.headers().firstValue(HttpRequestLogging.HEADER).orElseThrow();
+        assertEquals(firstId, UUID.fromString(firstId).toString());
+        assertEquals(secondId, UUID.fromString(secondId).toString());
+        assertNotEquals(firstId, secondId);
+    }
+
     @Test
     void connectsToPostgreSql19() throws Exception {
         assertEquals("connecthub_test", query("SELECT current_database()"));

@@ -4,6 +4,7 @@ import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson3;
 import org.connecthub.common.EnvironmentHealthIndicator;
 import org.connecthub.common.exception.GlobalExceptionHandler;
+import org.connecthub.common.logging.HttpRequestLogging;
 import org.connecthub.config.ApplicationConfig;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.BuildInfo;
@@ -11,6 +12,8 @@ import org.connecthub.config.DatabaseConfig;
 import org.connecthub.config.ModuleConfig;
 import org.connecthub.config.OpenApiConfig;
 import org.connecthub.config.RequestValidator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
@@ -18,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Composition root: owns the server and the shared infrastructure resources. */
 public final class ConnectHubApplication implements AutoCloseable {
+    private static final Logger LOG = LoggerFactory.getLogger(ConnectHubApplication.class);
     private final DatabaseConfig database;
     private final Javalin server;
     private final RequestValidator validator;
@@ -43,6 +47,7 @@ public final class ConnectHubApplication implements AutoCloseable {
 
     public static ConnectHubApplication start(ApplicationConfig settings, List<ApplicationModule> modules) {
         BuildInfo build = BuildInfo.load();
+        LOG.info("Starting ConnectHub version={} environment={}", build.version(), settings.environment());
         ModuleConfig moduleConfig = new ModuleConfig(modules);
         DatabaseConfig database = new DatabaseConfig(settings, moduleConfig.entities());
         Javalin server = null;
@@ -54,6 +59,7 @@ public final class ConnectHubApplication implements AutoCloseable {
             server = Javalin.create(config -> {
                 config.http.prefer405over404 = true;
                 config.jsonMapper(new JavalinJackson3());
+                HttpRequestLogging.register(config);
                 new GlobalExceptionHandler().register(config);
                 OpenApiConfig.register(config, build, moduleConfig.openApiPaths());
                 config.routes.get("/actuator/health", ctx -> {
@@ -76,6 +82,7 @@ public final class ConnectHubApplication implements AutoCloseable {
                 moduleConfig.registerRoutes(config, database.transactions(), requestValidator);
             });
             server.start(settings.port());
+            LOG.info("ConnectHub started version={} environment={} port={}", build.version(), settings.environment(), server.port());
             return new ConnectHubApplication(database, server, validator);
         } catch (RuntimeException | Error ex) {
             // Keep the startup failure as the primary exception even if cleanup also fails.
@@ -119,8 +126,13 @@ public final class ConnectHubApplication implements AutoCloseable {
         }
         // Stop HTTP requests before releasing validation and database resources.
         // Try-with-resources keeps the original failure if closing another resource fails.
+        LOG.info("Stopping ConnectHub");
         try (database; validator) {
             server.stop();
+        } catch (RuntimeException | Error ex) {
+            LOG.error("ConnectHub shutdown failed", ex);
+            throw ex;
         }
+        LOG.info("ConnectHub stopped");
     }
 }
