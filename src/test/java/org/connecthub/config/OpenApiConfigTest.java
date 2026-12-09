@@ -66,7 +66,8 @@ class OpenApiConfigTest {
     void yamlAndJsonDescribeTheSameApi() throws Exception {
         var response = get("/v3/api-docs.yaml");
         assertEquals(200, response.statusCode());
-        assertTrue(response.headers().firstValue("Content-Type").orElse("").startsWith("application/yaml"));
+        String contentType = response.headers().firstValue("Content-Type").orElse("");
+        assertTrue(contentType.matches("(?i)application/yaml\\s*;\\s*charset\\s*=\\s*(utf-8|\"utf-8\")\\s*"), contentType);
         Map<?, ?> yaml = new YAMLMapper().readValue(body(response), Map.class);
         assertEquals(new JSONObject(body(get("/v3/api-docs"))).toMap(), yaml);
         assertEquals(OpenApiConfig.specification(build), yaml);
