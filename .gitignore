@@ -50,3 +50,6 @@ bin/
 # Local course materials
 /input/
 /inputs/
+
+# Exported Docker test reports
+/reports/
