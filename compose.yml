@@ -89,6 +89,7 @@ services:
     environment:
       RUN_INTEGRATION_TESTS: "true"
       TEST_API_URL: http://frontend
+      EXPECTED_APP_ENV: ${APP_ENV:-docker}
       TEST_DB_URL: jdbc:postgresql://test-db:5432/connecthub_test
       TEST_DB_USER: testuser
       TEST_DB_PASSWORD: testpassword

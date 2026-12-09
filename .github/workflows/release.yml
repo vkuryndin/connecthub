@@ -57,7 +57,6 @@ jobs:
           {
             echo "CONNECTHUB_FRONTEND_IMAGE=$frontend_tag"
             echo "CONNECTHUB_IMAGE=$tag"
-            echo "APP_VERSION=$version"
           } >> "$GITHUB_ENV"
       - name: Smoke test built images through Nginx
         shell: bash
@@ -72,34 +71,10 @@ jobs:
           frontend_id=$(docker compose -p connecthub-smoke -f compose.aws.yml ps -q frontend)
           test "$(docker inspect --format '{{.Image}}' "$app_id")" = "$(docker image inspect --format '{{.Id}}' "$CONNECTHUB_IMAGE")"
           test "$(docker inspect --format '{{.Image}}' "$frontend_id")" = "$(docker image inspect --format '{{.Id}}' "$CONNECTHUB_FRONTEND_IMAGE")"
-          base=http://127.0.0.1:18080
-          html=$(curl -fsS --max-time 10 "$base/")
-          grep -Fq '<title>ConnectHub</title>' <<< "$html"
-          curl -fsS --max-time 10 "$base/actuator/health" | python3 -c 'import json, sys; assert json.load(sys.stdin)["status"] == "UP"'
-          curl -fsS --max-time 10 "$base/actuator/health/environment" | python3 -c '
-          import json, os, sys
-          body = json.load(sys.stdin)
-          assert body["status"] == "UP"
-          details = body["components"]["runtimeInfo"]["details"]
-          assert details["application"] == "connecthub"
-          assert details["version"] == os.environ["APP_VERSION"]
-          runtime = details["runtime"]
-          assert runtime["environment"] == "ci"
-          assert runtime["hostname"] and runtime["ipAddresses"]
-          db = details["database"]
-          assert db["name"] == "connecthub"
-          assert db["version"].startswith("19.")
-          assert db["server_address"] and db["server_port"] == 5432
-          print(json.dumps(body, indent=2))'
-          for route in /swagger-ui/index.html /swagger-ui/swagger-ui-bundle.js /swagger-ui/swagger-ui.css /favicon.svg; do
-            curl -fsS --max-time 15 "$base$route" -o /dev/null
-          done
-          curl -fsS --max-time 10 "$base/v3/api-docs" | python3 -c 'import json, os, sys; assert json.load(sys.stdin)["info"]["version"] == os.environ["APP_VERSION"]'
-          curl -fsS --max-time 10 "$base/actuator/info" | python3 -c 'import json, os, sys; assert json.load(sys.stdin)["build"]["version"] == os.environ["APP_VERSION"]'
-          for route in /actuator/health/liveness /actuator/health/readiness; do
-            curl -fsS --max-time 10 "$base$route" | python3 -c 'import json, sys; assert json.load(sys.stdin)["status"] == "UP"'
-          done
-          echo 'ConnectHub frontend and backend smoke checks passed'
+          test_image=$(docker inspect --format '{{.Image}}' release-tests)
+          docker run --rm --network connecthub-smoke_default \
+            -e TEST_API_URL=http://frontend -e EXPECTED_APP_ENV=ci \
+            "$test_image" test --tests org.connecthub.ComposeSmokeTest
       - name: Container logs on failure
         if: failure() && env.CONNECTHUB_IMAGE != ''
         run: docker compose -p connecthub-smoke -f compose.aws.yml logs --tail=200
