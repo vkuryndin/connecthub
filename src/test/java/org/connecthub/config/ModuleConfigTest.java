@@ -50,7 +50,9 @@ class ModuleConfigTest {
         var config = new ModuleConfig(modules);
         modules.clear();
         assertEquals(List.of(String.class, Integer.class, Long.class), config.entities());
-        assertThrows(UnsupportedOperationException.class, () -> config.entities().clear());
+        // Verify that callers cannot modify the registered entity list.
+        var entities = config.entities();
+        assertThrows(UnsupportedOperationException.class, entities::clear);
     }
 
     @Test

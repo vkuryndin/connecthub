@@ -14,10 +14,6 @@ public final class DatabaseConfig implements AutoCloseable {
     private final SessionFactory sessionFactory;
     private final TransactionManager transactions;
 
-    public DatabaseConfig(ApplicationConfig config) {
-        this(config, List.of());
-    }
-
     public DatabaseConfig(ApplicationConfig config, List<Class<?>> entities) {
         HikariConfig pool = new HikariConfig();
         pool.setJdbcUrl(config.databaseUrl());

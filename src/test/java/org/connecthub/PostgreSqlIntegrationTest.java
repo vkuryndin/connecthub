@@ -217,8 +217,12 @@ class PostgreSqlIntegrationTest {
             assertEquals(2L, query("SELECT count(*) FROM connecthub_test_migration_probe WHERE id IN (31,32)"));
             app.database().transactions().execute(session -> {
                 assertNotSame(usedSession.get(), session);
-                assertEquals("first", session.find(InfrastructureProbe.class, 31).getValue());
-                assertEquals("second", session.find(InfrastructureProbe.class, 32).getValue());
+                var first = session.find(InfrastructureProbe.class, 31);
+                var second = session.find(InfrastructureProbe.class, 32);
+                assertEquals(Integer.valueOf(31), first.getId());
+                assertEquals("first", first.getValue());
+                assertEquals(Integer.valueOf(32), second.getId());
+                assertEquals("second", second.getValue());
                 return null;
             });
         } finally { deleteProbes(31, 32); }

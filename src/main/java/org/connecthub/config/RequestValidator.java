@@ -36,6 +36,8 @@ public final class RequestValidator implements AutoCloseable {
         } catch (JacksonException ex) {
             throw new BadRequestResponse("Invalid JSON request body");
         }
+        // A JSON mapper can return null despite its declared non-null contract.
+        //noinspection ConstantValue
         if (value == null) throw new BadRequestResponse("Request body is required");
         return validate(value);
     }

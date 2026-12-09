@@ -1,5 +1,6 @@
 package org.connecthub.config;
 
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -30,7 +31,7 @@ class RequestValidatorTest {
             assertEquals(Set.of("name", "code"), error.getConstraintViolations().stream()
                     .map(v -> v.getPropertyPath().toString()).collect(Collectors.toSet()));
             assertEquals(Set.of("Name is required", "Length must be between 3 and 8"),
-                    error.getConstraintViolations().stream().map(v -> v.getMessage()).collect(Collectors.toSet()));
+                    error.getConstraintViolations().stream().map(ConstraintViolation::getMessage).collect(Collectors.toSet()));
         }
     }
 

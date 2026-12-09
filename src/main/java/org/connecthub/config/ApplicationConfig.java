@@ -1,5 +1,7 @@
 package org.connecthub.config;
 
+import org.jetbrains.annotations.NotNull;
+
 import java.util.List;
 import java.util.Map;
 
@@ -27,6 +29,7 @@ public record ApplicationConfig(String databaseUrl, String databaseUsername,
     }
 
     @Override
+    @NotNull
     public String toString() {
         return "ApplicationConfig[environment=" + environment + ", port=" + port + "]";
     }

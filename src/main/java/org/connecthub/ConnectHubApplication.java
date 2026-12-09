@@ -27,6 +27,8 @@ public final class ConnectHubApplication implements AutoCloseable {
     }
 
     public static void main(String[] args) {
+        // The server remains open until the JVM shutdown hook closes it.
+        //noinspection resource
         ConnectHubApplication app = start(ApplicationConfig.fromEnvironment());
         Runtime.getRuntime().addShutdownHook(new Thread(app::close, "connecthub-shutdown"));
     }

@@ -79,6 +79,7 @@ jobs:
           "$ODC_HOME/bin/dependency-check.sh" \
             --data "$ODC_DATA" \
             --disableOssIndex \
+            --nvdDatafeed 'https://dependency-check.github.io/DependencyCheck_Builder/nvd_cache/nvdcve-{0}.json.gz' \
             --log build/security-scan/reports/database-update.log \
             --updateonly
       - name: Cache updated vulnerability database

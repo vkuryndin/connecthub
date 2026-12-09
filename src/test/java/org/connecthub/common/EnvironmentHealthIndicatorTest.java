@@ -28,7 +28,7 @@ class EnvironmentHealthIndicatorTest {
         when(connection.prepareStatement(anyString())).thenReturn(statement);
         when(statement.executeQuery()).thenReturn(rows);
         when(rows.next()).thenReturn(true);
-        when(rows.getObject(anyString())).thenAnswer(invocation -> database.get(invocation.getArgument(0)));
+        when(rows.getObject(anyString())).thenAnswer(invocation -> database.get(invocation.getArgument(0, String.class)));
         var health = indicator.health();
         assertEquals("UP", health.status());
         assertEquals(TEST_VERSION, health.details().get("version"));
