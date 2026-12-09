@@ -56,7 +56,7 @@ jacoco { toolVersion = "0.8.16" }
 
 val applicationVersion = project.version.toString()
 val buildInfoDirectory = layout.buildDirectory.dir("generated/build-info")
-val generateBuildInfo by tasks.registering {
+val generateBuildInfo = tasks.register("generateBuildInfo") {
     inputs.file(rootProject.file("VERSION"))
     inputs.property("swaggerVersion", swaggerVersion)
     outputs.dir(buildInfoDirectory)

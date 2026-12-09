@@ -1,24 +1,29 @@
 # ConnectHub
 
-ConnectHub — учебный проект сервиса друзей и реферальных приглашений. Сервис предназначен для регистрации пользователей, приглашения по реферальным ссылкам и кодам, отправки и обработки заявок в друзья, просмотра списка друзей и истории приглашений.
+ConnectHub — учебный проект по кейсу «Сервис друзей и реферальных приглашений». Сервис предназначен для регистрации пользователей, учёта реферальных приглашений и управления дружескими связями. Реферальная история сохраняется независимо от дружеских отношений.
 
 ## Технологический стек
 
 | Компонент | Технологии |
 |---|---|
 | Backend | Java 17, Javalin 7.3.0, Jetty 12.1.15, Jackson 3.3.0 |
-| Работа с данными | Hibernate ORM 7.4.17.Final, HikariCP 7.1.0, PostgreSQL 19.0, Flyway 12.11.0 |
+| Работа с данными | Hibernate ORM 7.4.17.Final, HikariCP 7.1.0, PostgreSQL 19.0, PostgreSQL JDBC 42.7.15, Flyway 12.11.0 |
+| Валидация | Hibernate Validator 9.1.6.Final, Jakarta Validation |
+| Логирование | SLF4J 2.0.20, Logback 1.6.8 |
 | API и диагностика | OpenAPI 3.1, Swagger UI 5.35.1, HTTP-эндпоинты диагностики |
 | Frontend | Статический HTML, CSS, JavaScript, Nginx 1.30.8 (Alpine) |
 | Сборка | Gradle 9.9.3, Kotlin DSL |
-| Тестирование | JUnit 6.1.3, Mockito, Testcontainers 2.0.5, JaCoCo 0.8.16 |
+| Тестирование | JUnit 6.1.3, Mockito 5.24.0, Testcontainers 2.0.5, JaCoCo 0.8.16 |
+| Анализ кода и зависимостей | GitHub CodeQL, OWASP Dependency-Check 13.0.0 |
 | Инфраструктура | Docker, Docker Compose, GitHub Actions, GHCR, AWS EC2 |
 
 ## Архитектура
 
-Backend — модульный монолит с REST API и одной базой PostgreSQL. Код разделён на функциональные пакеты: пользователи, реферальные приглашения, друзья и общая инфраструктура.
+Backend — модульный монолит на Java 17 и Javalin с REST API и одной базой PostgreSQL. Spring Framework и Spring Boot не используются. Функциональность разделена на пакеты `user`, `referral` и `friendship`. HTTP-обработчики принимают запросы, сервисы реализуют бизнес-логику, репозитории работают с Hibernate Session. Зависимости передаются через конструкторы.
 
-Frontend пока представляет собой **статическую HTML-страницу** с CSS и JavaScript. Она показывает состояние приложения и диагностические данные, полученные от backend. Nginx обслуживает страницу и проксирует HTTP-запросы к REST API, Swagger и диагностику. Полноценный пользовательский интерфейс не требуется по ТЗ.
+Общая инфраструктура обеспечивает управление транзакциями, валидацию, обработку ошибок, подключение модулей и формирование OpenAPI. Flyway выполняет миграции при запуске, Hibernate проверяет схему базы данных.
+
+Nginx обслуживает диагностическую HTML-страницу и проксирует запросы к backend. Пользовательские операции выполняются через REST API.
 
 ## Структура проекта
 
@@ -27,6 +32,7 @@ Frontend пока представляет собой **статическую H
 ├── .github/workflows/
 │   ├── ci.yml                      # Сборка и тестирование
 │   ├── code-analysis.yml           # Статический анализ CodeQL
+│   ├── security-scan.yml           # Проверка зависимостей OWASP
 │   └── release.yml                 # Сборка и публикация Docker-образов
 ├── frontend/
 │   ├── index.html                  # Диагностическая страница
@@ -37,8 +43,8 @@ Frontend пока представляет собой **статическую H
 │   ├── main/
 │   │   ├── java/org/connecthub/
 │   │   │   ├── ConnectHubApplication.java
-│   │   │   ├── common/             # Диагностика и обработка ошибок
-│   │   │   ├── config/             # Конфигурация приложения и OpenAPI
+│   │   │   ├── common/             # Транзакции, диагностика и ошибки
+│   │   │   ├── config/             # Конфигурация, модули, валидация и API
 │   │   │   ├── user/               # Пользователи и регистрация
 │   │   │   ├── referral/           # Реферальные приглашения
 │   │   │   └── friendship/         # Заявки в друзья и список друзей
@@ -51,6 +57,7 @@ Frontend пока представляет собой **статическую H
 ├── gradle/                         # Gradle Wrapper
 ├── build.gradle.kts                # Сборка и зависимости
 ├── VERSION                         # Версия приложения
+├── README.md                       # Документация проекта
 ├── Dockerfile                      # Образ backend
 ├── compose.yml                     # Локальный запуск
 ├── compose.aws.yml                 # Развёртывание на AWS
@@ -60,22 +67,30 @@ Frontend пока представляет собой **статическую H
 
 ## Текущее состояние
 
-- Настроены Javalin, подключение к PostgreSQL через HikariCP, Hibernate ORM и Flyway. Hibernate проверяет схему БД при запуске; изменения схемы выполняются миграциями.
-- Реализован общий обработчик ошибок REST API в формате Problem Details (`application/problem+json`) с детализацией ошибок валидации.
-- Подключены Swagger / OpenAPI и HTTP-эндпоинты диагностики. Адреса `/actuator/...` сохранены для совместимости с Nginx и проверками контейнеров. Диагностика показывает версию приложения, окружение, параметры JVM и ОС, сетевые адреса и сведения о PostgreSQL.
-- Версия задаётся в файле `VERSION` и используется в Gradle, Build Info, Swagger, диагностике и тегах Docker-образов.
-- Подготовлены временная HTML-страница, Docker Compose, проверки состояния контейнеров и ротация журналов (до трёх файлов по 10 МБ на контейнер).
-- Настроены CI/CD и общий интеграционный сервер на AWS.
+Версия 0.2.0 — инфраструктурный каркас для командной разработки.
 
-Пакеты `user`, `referral` и `friendship` подготовлены для дальнейшей разработки. Бизнес-функции и идентификация через `X-User-Id` ещё не реализованы. Полноценная аутентификация не предусмотрена ТЗ.
+- Настроены Javalin, Hibernate ORM, HikariCP и Flyway.
+- Реализованы `TransactionManager`, `RequestValidator` и `GlobalExceptionHandler`. Ошибки API возвращаются в формате Problem Details (`application/problem+json`).
+- Подключение сущностей, HTTP-маршрутов и описаний OpenAPI выполняется через `ApplicationModule` и `ModuleConfig`.
+- Доступны Swagger UI, OpenAPI JSON и YAML, Health Check, Liveness, Readiness и расширенная диагностика окружения.
+- Версия из файла `VERSION` используется в Gradle, Build Info, OpenAPI, диагностике и тегах Docker-образов.
+- Подготовлены Docker Compose, диагностическая страница Nginx, проверки состояния контейнеров, ротация журналов, CI/CD и интеграционное окружение AWS.
+
+Модель данных, бизнес-операции и идентификация по `X-User-Id` относятся к следующему этапу разработки.
 
 ## Тестирование
 
-Текущий набор — 12 автоматических тестов: 8 проверок без Docker и 4 интеграционных. Проверяются обработка ошибок, версия приложения, диагностика, подключение к PostgreSQL и выполнение миграции Flyway. Интеграционные тесты используют отдельный PostgreSQL 19.0 через Testcontainers; тестовая миграция не входит в рабочий дистрибутив.
+Подготовлено 77 автоматизированных тестов: 66 модульных и HTTP-тестов, 11 интеграционных тестов с PostgreSQL 19.0 через Testcontainers.
 
-В CI и Release запускаются все 12 тестов. Локальные команды для запуска с Docker и без него приведены в разделе «Варианты работы с проектом».
+Проверяются конфигурация приложения, валидация DTO, обработка ошибок, диагностика, OpenAPI и Swagger UI, регистрация модулей, запуск приложения, миграции Flyway, фиксация и откат транзакций, ограничения БД и сохранность данных после перезапуска.
 
-Отчёты: `build/reports/tests/test/index.html` и `build/reports/jacoco/test/html/index.html`. Для ручной проверки API используется `requests.http`.
+CI и Release настроены на полный прогон тестов с Docker. Локальные команды приведены в разделе «Тесты и HTTP-проверки в разных окружениях».
+
+Отчёты:
+
+- JUnit — `build/reports/tests/test/index.html`.
+- JaCoCo — `build/reports/jacoco/test/html/index.html`.
+- Ручные HTTP-проверки — `requests.http`.
 
 ## CI/CD
 
@@ -83,7 +98,10 @@ Frontend пока представляет собой **статическую H
 |---|---|---|
 | `ci.yml` | Push, Pull Request | Сборка дистрибутива, все тесты, отчёты Gradle и JaCoCo, публикация артефакта `ci-reports` |
 | `code-analysis.yml` | Вручную | Компиляция Java-кода и статический анализ GitHub CodeQL; результаты в Code scanning alerts |
+| `security-scan.yml` | Вручную | OWASP Dependency-Check: рабочие и тестовые JAR, отчёты HTML и JSON, артефакт `security-reports` |
 | `release.yml` | Вручную | Сборка и тестирование, создание образов backend и frontend, запуск с PostgreSQL, HTTP-проверки через Nginx, публикация проверенных образов в GHCR |
+
+Security Scan запускается отдельно от CI и Release. База NVD загружается через зеркало Dependency-Check и кэшируется в GitHub Actions. Порог ошибки — CVSS 7.0. Настройка workflow выполнена; успешный прогон после исправления обновления NVD предстоит подтвердить.
 
 Образы: `ghcr.io/vkuryndin/connecthub` и `ghcr.io/vkuryndin/connecthub-frontend`. Для каждого публикуются теги версии из `VERSION`, `latest` и `sha-<commit>`.
 
@@ -101,7 +119,7 @@ Frontend пока представляет собой **статическую H
 | 4. База на отдельной машине | IDE / Gradle | VM или другой сервер | — |
 | 5. Локальный запуск опубликованного релиза | Docker (GHCR) | Docker | Nginx в Docker (GHCR) |
 
-Для сборки и разработки backend нужен JDK 17. Gradle формирует дистрибутив `build/install/connecthub/` с JAR приложения и отдельными JAR зависимостей; `build/libs/connecthub.jar` сам по себе не является автономным исполняемым JAR. Gradle отдельно устанавливать не нужно: используется Gradle Wrapper. Команды ниже выполняются из корня проекта. В Windows используется `.\gradlew.bat`, в Linux/macOS — `./gradlew`. Если требуется, в Linux/macOS выполните `chmod +x gradlew`.
+Для сборки backend используется JDK 17 и Gradle Wrapper. Задача `installDist` формирует дистрибутив `build/install/connecthub/` с приложением и библиотеками. Команды выполняются из корня проекта: в Windows — `.\gradlew.bat`, в Linux/macOS — `./gradlew`.
 
 ### 1. Всё локально в Docker
 
@@ -116,7 +134,7 @@ DB_PASSWORD=localpassword
 DB_PORT=55432
 ```
 
-`localpassword` — пример пароля для отдельной локальной базы. Остальные переменные шаблона можно оставить: адреса образов GHCR в `compose.yml` не используются. Не добавляйте `.env` в Git.
+`localpassword` — пример пароля локальной базы. Файл `.env` хранится локально.
 
 ```powershell
 .\gradlew.bat clean installDist
@@ -173,7 +191,7 @@ $env:APP_ENV = "local"
 .\gradlew.bat run
 ```
 
-В Linux/macOS задайте те же переменные через `export` и выполните `./gradlew run`. Приложение не загружает `.env` Docker Compose автоматически: переменные нужно передать в IDE или в окружение процесса. Flyway и Hibernate работают с указанной базой. Доступны REST API, Swagger и диагностика на порту 8080; статическая страница Nginx не запускается.
+В Linux/macOS задайте те же переменные через `export` и выполните `./gradlew run`. Переменные окружения передаются через IDE или терминал. Flyway и Hibernate работают с указанной базой. Доступны REST API, Swagger и диагностика на порту 8080; статическая страница Nginx не запускается.
 
 ### 4. Backend локально, PostgreSQL на отдельной машине
 
@@ -200,7 +218,7 @@ docker compose -f compose.aws.yml ps
 
 ### Тесты и HTTP-проверки в разных окружениях
 
-Без Docker выполняются 8 тестов без Docker, 4 интеграционных пропускаются. При работающем Docker можно запустить все 12 тестов, включая отдельный PostgreSQL 19.0 через Testcontainers. Для этого не требуется предварительно запускать `compose.yml` или устанавливать PostgreSQL.
+Без Docker выполняются 66 тестов, 11 интеграционных пропускаются. Для полного прогона из 77 тестов нужен работающий Docker: Testcontainers самостоятельно запускает PostgreSQL 19.0 с тестовыми миграциями.
 
 Windows PowerShell:
 
@@ -215,7 +233,7 @@ Linux/macOS:
 RUN_INTEGRATION_TESTS=true ./gradlew clean build jacocoTestReport
 ```
 
-Для запуска без Docker не задавайте эту переменную (в PowerShell можно выполнить `Remove-Item Env:RUN_INTEGRATION_TESTS -ErrorAction SilentlyContinue`, в Linux/macOS — `unset RUN_INTEGRATION_TESTS`). В `requests.http` выберите `@baseUrl`: `http://localhost:8080` при запуске backend из IDE, `http://localhost:8082` при запуске через Nginx или адрес AWS. Запрос главной страницы предназначен только для Nginx. Swagger доступен без авторизации.
+Для запуска без Docker удалите переменную `RUN_INTEGRATION_TESTS` и выполните ту же Gradle-команду. В PowerShell: `Remove-Item Env:RUN_INTEGRATION_TESTS -ErrorAction SilentlyContinue`, в Linux/macOS: `unset RUN_INTEGRATION_TESTS`. В `requests.http` выберите `@baseUrl`: `http://localhost:8080` при запуске backend из IDE, `http://localhost:8082` при запуске через Nginx или адрес AWS. Запрос главной страницы предназначен только для Nginx. Swagger доступен без авторизации.
 
 ## Развёртывание на AWS
 
@@ -239,7 +257,7 @@ flowchart TB
     REG -.->|docker compose pull| API
 ```
 
-На EC2 работают три контейнера. Наружу опубликован только порт Nginx `8082`; backend и PostgreSQL доступны во внутренней Docker-сети. Данные PostgreSQL сохраняются в постоянном volume `connecthub_postgres-data`.
+Конфигурация развёртывания на EC2 включает три контейнера. Наружу опубликован только порт Nginx `8082`; backend и PostgreSQL доступны во внутренней Docker-сети. Данные PostgreSQL сохраняются в постоянном volume `connecthub_postgres-data`.
 
 Для обновления сервера после успешного Release:
 
@@ -263,4 +281,15 @@ docker compose -f compose.aws.yml ps
 | Health Check | [/actuator/health](http://3.79.152.70:8082/actuator/health) |
 | Диагностика окружения | [/actuator/health/environment](http://3.79.152.70:8082/actuator/health/environment) |
 
-Health Check и диагностика доступны без авторизации в пределах настроенного сетевого доступа. Swagger и OpenAPI также доступны без авторизации.
+Диагностика, Swagger UI и OpenAPI доступны без авторизации.
+
+## Правила разработки
+
+1. **Структура кода.** Размещать сущности, DTO, репозитории, сервисы и HTTP-обработчики в соответствующих функциональных пакетах `user`, `referral` и `friendship`. Зависимости передавать через конструкторы. Модель данных и контракт API согласовывать до реализации связанных операций.
+2. **Транзакции.** Использовать `TransactionManager.execute(session -> ...)` на уровне сервиса. Все репозитории одной бизнес-операции получают общую `Session`. Создание пользователя и реферальной связи, принятие заявки и создание дружбы выполняются атомарно. Открытие сессии, commit и rollback выполняет Hibernate. Вложенные вызовы `execute` создают отдельные транзакции, поэтому связанные действия объединяются в одном вызове. DTO формировать внутри транзакции; успешный HTTP-ответ отправлять после её завершения.
+3. **Валидация.** Для JSON-запросов использовать `RequestValidator.readBody(ctx, Dto.class)` и аннотации Jakarta Validation. Проверки прав, существования объектов и бизнес-ограничений выполнять в сервисах.
+4. **Ошибки API.** Использовать общий `GlobalExceptionHandler` и исключения Javalin: `BadRequestResponse` (400), `UnauthorizedResponse` (401), `ForbiddenResponse` (403), `NotFoundResponse` (404), `ConflictResponse` (409), `UnsupportedMediaTypeResponse` (415). Известные нарушения ограничений БД обрабатывать после отката транзакции. Непредвиденные ошибки возвращаются как 500 с нейтральным описанием.
+5. **Подключение модулей.** Реализовать `ApplicationModule`: перечислить JPA-сущности в `entities()`, зарегистрировать маршруты под `/api/` в `registerRoutes()` и описать их в `openApiPaths()`. Добавить модуль в список в `ConnectHubApplication.start(ApplicationConfig settings)`.
+6. **OpenAPI и права доступа.** Описание каждой операции включает HTTP-метод, параметры, запрос, ответы и ошибки. Для защищённых операций указывать обязательный заголовок `X-User-Id`. Проверять существование пользователя и его право на конкретное действие. Идентификация через заголовок предназначена для учебного прототипа; регистрация остаётся открытой.
+7. **Миграции.** Размещать SQL-файлы в `src/main/resources/db/migration/` с именами `V1__description.sql`, `V2__description.sql` и далее. Согласовывать номера, изменения схемы оформлять новыми миграциями. Ограничения целостности задавать в SQL. Тестовые миграции хранить в `src/test/resources/db/test-migration/`.
+8. **Тесты и совместная работа.** Дополнять JUnit-тесты проверками HTTP-ответов, прав, повторных запросов и состояния БД. Использовать Mockito и Testcontainers, добавлять примеры запросов в `requests.http`. Перед отправкой изменений выполнять сборку и тесты. Изменения общих компонентов, зависимостей, CI/CD и версии согласовывать с командой.
