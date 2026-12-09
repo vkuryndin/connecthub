@@ -65,7 +65,7 @@ jobs:
           unzip -q "$archive" -d "$RUNNER_TEMP"
           mkdir -p "$ODC_DATA"
           "$ODC_HOME/bin/dependency-check.sh" --version
-      - name: Restore vulnerability database
+      - name: Restore OWASP data cache
         uses: actions/cache/restore@v6
         with:
           path: ${{ env.ODC_DATA }}
@@ -73,6 +73,7 @@ jobs:
           restore-keys: |
             odc-${{ runner.os }}-${{ env.ODC_VERSION }}-
       - name: Update vulnerability database
+        id: update_database
         shell: bash
         run: |
           set -euo pipefail
@@ -82,11 +83,6 @@ jobs:
             --nvdDatafeed 'https://dependency-check.github.io/DependencyCheck_Builder/nvd_cache/nvdcve-{0}.json.gz' \
             --log build/security-scan/reports/database-update.log \
             --updateonly
-      - name: Cache updated vulnerability database
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ env.ODC_DATA }}
-          key: odc-${{ runner.os }}-${{ env.ODC_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Scan dependencies
         shell: bash
         run: |
@@ -95,6 +91,7 @@ jobs:
             --project "ConnectHub" \
             --data "$ODC_DATA" \
             --noupdate \
+            --readtimeout 120000 \
             --disableOssIndex \
             --suppression dependency-check-suppressions.xml \
             --scan build/security-scan/dependencies/runtimeClasspath \
@@ -105,6 +102,12 @@ jobs:
             --failOnCVSS 7.0
           test -s build/security-scan/reports/dependency-check-report.html
           test -s build/security-scan/reports/dependency-check-report.json
+      - name: Save OWASP data cache
+        if: ${{ !cancelled() && steps.update_database.outcome == 'success' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.ODC_DATA }}
+          key: odc-${{ runner.os }}-${{ env.ODC_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Summarize scan
         if: always()
         shell: bash
