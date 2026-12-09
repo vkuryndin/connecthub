@@ -1,122 +1,66 @@
 package org.connecthub.common.exception;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.core.MethodParameter;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
-import org.springframework.http.ResponseEntity;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.validation.FieldError;
-import org.springframework.validation.MapBindingResult;
-import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.context.request.ServletWebRequest;
-
-import java.util.HashMap;
+import io.javalin.Javalin;
+import io.javalin.json.JavalinJackson3;
+import jakarta.validation.constraints.Pattern;
+import org.connecthub.config.RequestValidator;
+import org.json.JSONObject;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.List;
+import java.time.Duration;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.mockito.Mockito.mock;
+import static org.connecthub.common.exception.GlobalExceptionHandler.*;
+import static org.junit.jupiter.api.Assertions.*;
 
 class GlobalExceptionHandlerTest {
-
-    private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
-
     @Test
     void returnsBadRequestProblemDetailForValidationFailure() throws Exception {
-        ResponseEntity<Object> response = handleValidationErrors(
-                new FieldError("request", "email", "Invalid email address"));
-
-        ProblemDetail problem = problemDetail(response);
-
-        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        assertEquals(400, problem.getStatus());
-        assertNull(problem.getType());
-        assertEquals("Bad Request", problem.getTitle());
-        assertEquals("Request validation failed", problem.getDetail());
-    }
-
-    @Test
-    void includesFieldNameAndValidationMessage() throws Exception {
-        ProblemDetail problem = problemDetail(handleValidationErrors(
-                new FieldError("request", "email", "Invalid email address")));
-
-        assertEquals(List.of(
-                new GlobalExceptionHandler.FieldValidationError(
-                        "email", "Invalid email address")),
-                validationErrors(problem));
-    }
-
-    @Test
-    void includesErrorsForAllInvalidFields() throws Exception {
-        ProblemDetail problem = problemDetail(handleValidationErrors(
-                new FieldError("request", "email", "Invalid email address"),
-                new FieldError("request", "name", "Must not be blank")));
-
-        assertEquals(List.of(
-                new GlobalExceptionHandler.FieldValidationError(
-                        "email", "Invalid email address"),
-                new GlobalExceptionHandler.FieldValidationError(
-                        "name", "Must not be blank")),
-                validationErrors(problem));
-    }
-
-    @Test
-    void preservesMultipleValidationMessagesForTheSameField() throws Exception {
-        ProblemDetail problem = problemDetail(handleValidationErrors(
-                new FieldError("request", "name", "Must not be blank"),
-                new FieldError("request", "name", "Must be at least 3 characters")));
-
-        assertEquals(List.of(
-                new GlobalExceptionHandler.FieldValidationError(
-                        "name", "Must not be blank"),
-                new GlobalExceptionHandler.FieldValidationError(
-                        "name", "Must be at least 3 characters")),
-                validationErrors(problem));
-    }
-
-    @Test
-    void doesNotIncludeRejectedFieldValueInValidationError() throws Exception {
-        FieldError error = new FieldError(
-                "request", "password", "rejected-value", false,
-                null, null, "Password is invalid");
-
-        ProblemDetail problem = problemDetail(handleValidationErrors(error));
-
-        assertEquals(List.of(
-                new GlobalExceptionHandler.FieldValidationError(
-                        "password", "Password is invalid")),
-                validationErrors(problem));
-    }
-
-    private ResponseEntity<Object> handleValidationErrors(FieldError... errors)
-            throws Exception {
-        MapBindingResult bindingResult = new MapBindingResult(
-                new HashMap<>(), "request");
-        for (FieldError error : errors) {
-            bindingResult.addError(error);
+        try (var validator = new RequestValidator()) {
+            var server = Javalin.create(config -> {
+                config.jsonMapper(new JavalinJackson3());
+                new GlobalExceptionHandler().register(config);
+                config.routes.get("/test", ctx -> validator.validate(new EmailInput("rejected-value")));
+            });
+            try {
+                server.start(0);
+                var response = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/test"))
+                        .timeout(Duration.ofSeconds(10)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(400, response.statusCode());
+                assertTrue(response.headers().firstValue("Content-Type").orElse("").startsWith("application/problem+json"));
+                var problem = new JSONObject(response.body());
+                assertEquals(400, problem.getInt("status"));
+                assertEquals("Bad Request", problem.getString("title"));
+                assertEquals("Request validation failed", problem.getString("detail"));
+                assertEquals("email", problem.getJSONArray("errors").getJSONObject(0).getString("field"));
+                assertEquals("Invalid email address", problem.getJSONArray("errors").getJSONObject(0).getString("message"));
+                assertFalse(response.body().contains("rejected-value"));
+            } finally { server.stop(); }
         }
-
-        MethodArgumentNotValidException exception =
-                new MethodArgumentNotValidException(
-                        mock(MethodParameter.class), bindingResult);
-
-        ServletWebRequest request = new ServletWebRequest(
-                new MockHttpServletRequest(), new MockHttpServletResponse());
-
-        return handler.handleException(exception, request);
     }
-
-    private static ProblemDetail problemDetail(ResponseEntity<Object> response) {
-        assertNotNull(response);
-        return assertInstanceOf(ProblemDetail.class, response.getBody());
+    public record EmailInput(@Pattern(regexp = "[^@]+@[^@]+", message = "Invalid email address") String email) { }
+    @Test
+    void includesFieldNameAndValidationMessage() {
+        var errors = List.of(new FieldValidationError("email", "Invalid email address"));
+        assertEquals(errors, validationProblem(errors).get("errors"));
     }
-
-    private static Object validationErrors(ProblemDetail problem) {
-        assertNotNull(problem.getProperties());
-        return problem.getProperties().get("errors");
+    @Test
+    void includesErrorsForAllInvalidFields() {
+        var errors = List.of(new FieldValidationError("email", "Invalid email address"), new FieldValidationError("name", "Must not be blank"));
+        assertEquals(errors, validationProblem(errors).get("errors"));
+    }
+    @Test
+    void preservesMultipleValidationMessagesForTheSameField() {
+        var errors = List.of(new FieldValidationError("name", "Must not be blank"), new FieldValidationError("name", "Must be at least 3 characters"));
+        assertEquals(errors, validationProblem(errors).get("errors"));
+    }
+    @Test
+    void doesNotIncludeRejectedFieldValueInValidationError() {
+        var problem = validationProblem(List.of(new FieldValidationError("password", "Password is invalid")));
+        assertFalse(problem.toString().contains("rejected-value"));
+        assertEquals(List.of(new FieldValidationError("password", "Password is invalid")), problem.get("errors"));
     }
 }

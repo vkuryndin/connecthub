@@ -23,7 +23,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon clean build jacocoTestReport
-      - name: Upload reports and JAR
+      - name: Upload reports and distribution
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -31,5 +31,5 @@ jobs:
           path: |
             build/reports/
             build/test-results/
-            build/libs/connecthub.jar
+            build/install/connecthub/
           if-no-files-found: warn

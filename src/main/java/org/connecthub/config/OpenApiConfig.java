@@ -1,19 +1,57 @@
 package org.connecthub.config;
 
-import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.oas.models.info.Info;
-import org.springframework.boot.info.BuildProperties;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
+import io.javalin.config.JavalinConfig;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
 
-@Configuration
-public class OpenApiConfig {
-    @Bean
-    public OpenAPI connectHubOpenAPI(BuildProperties buildProperties) {
-        return new OpenAPI()
-                .info(new Info()
-                        .title("ConnectHub API")
-                        .version(buildProperties.getVersion())
-                        .description("Сервис друзей и реферальных приглашений"));
+import java.io.IOException;
+import java.util.Map;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+import java.nio.charset.StandardCharsets;
+
+public final class OpenApiConfig {
+    private OpenApiConfig() { }
+
+    public static Map<String, Object> specification(BuildInfo build) {
+        // Domain endpoints will be added to the specification with their implementation.
+        return Map.of("openapi", "3.1.0", "info", Map.of(
+                "title", "ConnectHub API", "version", build.version(),
+                "description", "Сервис друзей и реферальных приглашений"), "paths", Map.of());
+    }
+
+    public static void register(JavalinConfig config, BuildInfo build) {
+        config.routes.get("/v3/api-docs", ctx -> ctx.json(specification(build)));
+        config.routes.get("/v3/api-docs.yaml", ctx -> ctx.contentType("application/yaml")
+                .result(new YAMLMapper().writeValueAsString(specification(build))
+                        .getBytes(StandardCharsets.UTF_8)));
+        config.routes.get("/v3/api-docs/swagger-config", ctx -> ctx.json(Map.of("url", "/v3/api-docs")));
+        config.routes.get("/swagger-ui.html", ctx -> ctx.redirect("/swagger-ui/index.html"));
+        config.routes.get("/swagger-ui/index.html", ctx -> ctx.html("""
+                <!doctype html>
+                <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>ConnectHub API</title><link rel="stylesheet" href="/swagger-ui/swagger-ui.css">
+                <link rel="icon" href="/swagger-ui/favicon-32x32.png"></head>
+                <body><div id="swagger-ui"></div>
+                <script src="/swagger-ui/swagger-ui-bundle.js"></script>
+                <script src="/swagger-ui/swagger-ui-standalone-preset.js"></script>
+                <script>window.onload = function () { SwaggerUIBundle({url: '/v3/api-docs', dom_id: '#swagger-ui', presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset], layout: 'StandaloneLayout'}); };</script>
+                </body></html>
+                """));
+        asset(config, build, "swagger-ui.css", "text/css");
+        asset(config, build, "swagger-ui-bundle.js", "application/javascript");
+        asset(config, build, "swagger-ui-standalone-preset.js", "application/javascript");
+        asset(config, build, "favicon-32x32.png", "image/png");
+    }
+
+    private static void asset(JavalinConfig config, BuildInfo build, String file, String type) {
+        config.routes.get("/swagger-ui/" + file, ctx -> serve(ctx, build, file, type));
+    }
+
+    private static void serve(Context ctx, BuildInfo build, String file, String type) throws IOException {
+        String path = "/META-INF/resources/webjars/swagger-ui/" + build.swaggerVersion() + "/" + file;
+        try (var stream = OpenApiConfig.class.getResourceAsStream(path)) {
+            if (stream == null) throw new NotFoundResponse();
+            ctx.contentType(type).result(stream.readAllBytes());
+        }
     }
 }

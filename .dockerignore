@@ -1,5 +1,6 @@
 **
 !Dockerfile
 !build/
-!build/libs/
-!build/libs/connecthub.jar
+!build/install/
+!build/install/connecthub/
+!build/install/connecthub/**

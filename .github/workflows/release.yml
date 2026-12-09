@@ -88,12 +88,13 @@ jobs:
           assert db["version"].startswith("19.")
           assert db["server_address"] and db["server_port"] == 5432
           print(json.dumps(body, indent=2))'
-          for route in /swagger-ui/index.html /v3/api-docs; do
-            status=$(curl -sS --max-time 10 -H 'Accept: application/json' -o /dev/null -w '%{http_code}' "$base$route")
-            case "$status" in
-              200|302|401) echo "$route: HTTP $status" ;;
-              *) echo "$route: unexpected HTTP $status" >&2; exit 1 ;;
-            esac
+          for route in /swagger-ui/index.html /swagger-ui/swagger-ui-bundle.js /swagger-ui/swagger-ui.css /favicon.svg; do
+            curl -fsS --max-time 15 "$base$route" -o /dev/null
+          done
+          curl -fsS --max-time 10 "$base/v3/api-docs" | python3 -c 'import json, os, sys; assert json.load(sys.stdin)["info"]["version"] == os.environ["APP_VERSION"]'
+          curl -fsS --max-time 10 "$base/actuator/info" | python3 -c 'import json, os, sys; assert json.load(sys.stdin)["build"]["version"] == os.environ["APP_VERSION"]'
+          for route in /actuator/health/liveness /actuator/health/readiness; do
+            curl -fsS --max-time 10 "$base$route" | python3 -c 'import json, sys; assert json.load(sys.stdin)["status"] == "UP"'
           done
           echo 'ConnectHub frontend and backend smoke checks passed'
       - name: Container logs on failure

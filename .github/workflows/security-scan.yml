@@ -1,0 +1,136 @@
+name: Security Scan - OWASP
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependency-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ODC_VERSION: '13.0.0'
+      ODC_SHA256: '44d920d1ec03e948df862a253f0912782a31b9beee8a7c8895b9cb95760176ed'
+      ODC_DATA: ${{ runner.temp }}/odc-data
+      ODC_HOME: ${{ runner.temp }}/dependency-check
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Collect resolved runtime and test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/security-scan/reports
+          cat > "$RUNNER_TEMP/collect-security-dependencies.gradle" <<'GRADLE'
+          gradle.projectsEvaluated {
+              def root = gradle.rootProject
+              root.tasks.register('collectSecurityDependencies') {
+                  doLast {
+                      ['runtimeClasspath', 'testRuntimeClasspath'].each { scope ->
+                          def configuration = root.configurations.getByName(scope)
+                          def target = root.layout.buildDirectory.dir("security-scan/dependencies/${scope}").get().asFile
+                          root.sync {
+                              from(configuration)
+                              into(target)
+                              duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.FAIL
+                          }
+                          println "${scope}: ${configuration.files.size()} files"
+                      }
+                  }
+              }
+          }
+          GRADLE
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-configuration-cache \
+            -I "$RUNNER_TEMP/collect-security-dependencies.gradle" collectSecurityDependencies
+          for scope in runtimeClasspath testRuntimeClasspath; do
+            test -n "$(find "build/security-scan/dependencies/$scope" -type f -name '*.jar' -print -quit)"
+          done
+      - name: Install OWASP Dependency-Check
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/dependency-check.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/dependency-check/DependencyCheck/releases/download/v${ODC_VERSION}/dependency-check-${ODC_VERSION}-release.zip" \
+            --output "$archive"
+          printf '%s  %s\n' "$ODC_SHA256" "$archive" | sha256sum --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          mkdir -p "$ODC_DATA"
+          "$ODC_HOME/bin/dependency-check.sh" --version
+      - name: Restore vulnerability database
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.ODC_DATA }}
+          key: odc-${{ runner.os }}-${{ env.ODC_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            odc-${{ runner.os }}-${{ env.ODC_VERSION }}-
+      - name: Update vulnerability database
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ODC_HOME/bin/dependency-check.sh" \
+            --data "$ODC_DATA" \
+            --disableOssIndex \
+            --log build/security-scan/reports/database-update.log \
+            --updateonly
+      - name: Cache updated vulnerability database
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.ODC_DATA }}
+          key: odc-${{ runner.os }}-${{ env.ODC_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Scan dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ODC_HOME/bin/dependency-check.sh" \
+            --project "ConnectHub" \
+            --data "$ODC_DATA" \
+            --noupdate \
+            --disableOssIndex \
+            --scan build/security-scan/dependencies/runtimeClasspath \
+            --scan build/security-scan/dependencies/testRuntimeClasspath \
+            --format HTML --format JSON \
+            --out build/security-scan/reports \
+            --log build/security-scan/reports/dependency-check.log \
+            --failOnCVSS 7.0
+          test -s build/security-scan/reports/dependency-check-report.html
+          test -s build/security-scan/reports/dependency-check-report.json
+      - name: Summarize scan
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path('build/security-scan/reports/dependency-check-report.json')
+          lines = ['## OWASP Dependency-Check', '',
+                   'Scope: runtimeClasspath and testRuntimeClasspath.',
+                   'Failure threshold: CVSS >= 7.0.', '']
+          if path.is_file():
+              report = json.loads(path.read_text(encoding='utf-8'))
+              dependencies = report['dependencies']
+              findings = [v for d in dependencies for v in d.get('vulnerabilities', [])]
+              lines += [f'Scanned report entries: {len(dependencies)}',
+                        f'Entries with findings: {sum(bool(d.get("vulnerabilities")) for d in dependencies)}',
+                        f'Unique vulnerability IDs: {len({v["name"] for v in findings})}',
+                        '', 'See the HTML and JSON artifacts for details.']
+          else:
+              lines += ['No JSON report was generated. Check the workflow logs; the scan result is not confirmed.']
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+              out.write('\n'.join(lines) + '\n')
+          PY
+      - name: Upload security reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: security-reports
+          path: build/security-scan/reports/
+          if-no-files-found: warn

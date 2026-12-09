@@ -52,12 +52,45 @@ Accept: text/html
     });
 %}
 
-### Swagger UI (может требовать авторизацию)
+### Swagger UI
 GET {{baseUrl}}/swagger-ui/index.html
 Accept: text/html
 
 > {%
     client.test("Swagger route is available", function () {
-        client.assert([200, 302, 401].includes(response.status));
+        client.assert(response.status === 200);
     });
+%}
+
+
+### Liveness
+GET {{baseUrl}}/actuator/health/liveness
+Accept: application/json
+
+> {%
+    client.test("Liveness UP", function () { client.assert(response.status === 200 && response.body.status === "UP"); });
+%}
+
+### Readiness
+GET {{baseUrl}}/actuator/health/readiness
+Accept: application/json
+
+> {%
+    client.test("Readiness UP", function () { client.assert(response.status === 200 && response.body.status === "UP"); });
+%}
+
+### Build Info
+GET {{baseUrl}}/actuator/info
+Accept: application/json
+
+> {%
+    client.test("Build version", function () { client.assert(response.status === 200 && /^\d+\.\d+\.\d+$/.test(response.body.build.version)); });
+%}
+
+### OpenAPI
+GET {{baseUrl}}/v3/api-docs
+Accept: application/json
+
+> {%
+    client.test("OpenAPI version", function () { client.assert(response.status === 200 && response.body.info.title === "ConnectHub API" && /^\d+\.\d+\.\d+$/.test(response.body.info.version)); });
 %}

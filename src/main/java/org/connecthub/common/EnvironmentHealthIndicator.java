@@ -1,12 +1,8 @@
 package org.connecthub.common;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.health.contributor.Health;
-import org.springframework.boot.health.contributor.HealthIndicator;
-import org.springframework.boot.info.BuildProperties;
-import org.springframework.dao.DataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Component;
+import javax.sql.DataSource;
+import java.sql.SQLException;
+import java.util.LinkedHashMap;
 
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -16,8 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-@Component("runtimeInfo")
-public class EnvironmentHealthIndicator implements HealthIndicator {
+public class EnvironmentHealthIndicator {
 
     private static final String DATABASE_QUERY = """
             SELECT current_database() AS name,
@@ -27,22 +22,29 @@ public class EnvironmentHealthIndicator implements HealthIndicator {
                    host(inet_client_addr()) AS client_address
             """;
 
-    private final JdbcTemplate jdbcTemplate;
+    private final DataSource dataSource;
     private final String applicationName;
     private final String runEnvironment;
     private final String applicationVersion;
 
-    public EnvironmentHealthIndicator(JdbcTemplate jdbcTemplate,
-                                      @Value("${spring.application.name:connecthub}") String applicationName,
-                                      @Value("${APP_ENV:local}") String runEnvironment,
-                                      BuildProperties buildProperties) {
-        this.jdbcTemplate = jdbcTemplate;
+    public EnvironmentHealthIndicator(DataSource dataSource, String applicationName,
+                                      String runEnvironment, String applicationVersion) {
+        this.dataSource = dataSource;
         this.applicationName = applicationName;
         this.runEnvironment = runEnvironment;
-        this.applicationVersion = buildProperties.getVersion();
+        this.applicationVersion = applicationVersion;
     }
 
-    @Override
+    public record Health(String status, Map<String, Object> details) { }
+
+    public boolean databaseUp() {
+        try (var connection = dataSource.getConnection()) {
+            return connection.isValid(2);
+        } catch (SQLException ex) {
+            return false;
+        }
+    }
+
     public Health health() {
         Map<String, Object> runtime = Map.of(
                 "environment", runEnvironment,
@@ -52,22 +54,25 @@ public class EnvironmentHealthIndicator implements HealthIndicator {
                 "osVersion", System.getProperty("os.version"),
                 "architecture", System.getProperty("os.arch"),
                 "javaVersion", System.getProperty("java.version"));
-
-        try {
-            Map<String, Object> database = jdbcTemplate.queryForMap(DATABASE_QUERY);
-            return Health.up()
-                    .withDetail("application", applicationName)
-                    .withDetail("version", applicationVersion)
-                    .withDetail("runtime", runtime)
-                    .withDetail("database", database)
-                    .build();
-        } catch (DataAccessException ex) {
-            return Health.down()
-                    .withDetail("application", applicationName)
-                    .withDetail("version", applicationVersion)
-                    .withDetail("runtime", runtime)
-                    .withDetail("database", Map.of("status", "DOWN"))
-                    .build();
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("application", applicationName);
+        details.put("version", applicationVersion);
+        details.put("runtime", runtime);
+        try (var connection = dataSource.getConnection();
+             var statement = connection.prepareStatement(DATABASE_QUERY)) {
+            statement.setQueryTimeout(3);
+            try (var rows = statement.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Missing database metadata");
+                Map<String, Object> database = new LinkedHashMap<>();
+                for (String column : List.of("name", "version", "server_address", "server_port", "client_address")) {
+                    database.put(column, rows.getObject(column));
+                }
+                details.put("database", database);
+                return new Health("UP", details);
+            }
+        } catch (SQLException ex) {
+            details.put("database", Map.of("status", "DOWN"));
+            return new Health("DOWN", details);
         }
     }
 

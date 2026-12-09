@@ -1,45 +1,68 @@
 package org.connecthub.common.exception;
 
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatusCode;
-import org.springframework.http.ProblemDetail;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.context.request.WebRequest;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import io.javalin.config.JavalinConfig;
+import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
+import jakarta.validation.ConstraintViolationException;
+import org.slf4j.LoggerFactory;
 
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
-@RestControllerAdvice
-public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
-
-    @Override
-    protected ResponseEntity<Object> handleMethodArgumentNotValid(
-            MethodArgumentNotValidException ex,
-            HttpHeaders headers,
-            HttpStatusCode status,
-            WebRequest request) {
-
-        List<FieldValidationError> errors = ex.getBindingResult()
-                .getFieldErrors()
-                .stream()
-                .map(error -> new FieldValidationError(
-                        error.getField(),
-                        error.getDefaultMessage()))
-                .toList();
-
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                status, "Request validation failed");
-
-        problem.setProperty("errors", errors);
-
-        return handleExceptionInternal(
-                ex, problem, headers, status, request);
+public final class GlobalExceptionHandler {
+    public void register(JavalinConfig config) {
+        config.routes.exception(ConstraintViolationException.class, (ex, ctx) -> {
+            var errors = ex.getConstraintViolations().stream()
+                    .map(v -> new FieldValidationError(v.getPropertyPath().toString(), v.getMessage()))
+                    .sorted(Comparator.comparing(FieldValidationError::field).thenComparing(FieldValidationError::message))
+                    .toList();
+            write(ctx, validationProblem(errors));
+        });
+        config.routes.exception(HttpResponseException.class, (ex, ctx) -> {
+            int status = ex.getStatus();
+            write(ctx, problem(status, status < 500 && ex.getMessage() != null && !ex.getMessage().isBlank()
+                    ? ex.getMessage() : title(status)));
+        });
+        config.routes.exception(Exception.class, (ex, ctx) -> {
+            LoggerFactory.getLogger(GlobalExceptionHandler.class).error("Unhandled request failure: {}", ex.getClass().getSimpleName());
+            write(ctx, problem(500, "Internal Server Error"));
+        });
     }
 
-    public record FieldValidationError(
-            String field,
-            String message) {
+    public static Map<String, Object> validationProblem(List<FieldValidationError> errors) {
+        var problem = problem(400, "Request validation failed");
+        problem.put("errors", List.copyOf(errors));
+        return problem;
     }
+
+    public static Map<String, Object> problem(int status, String detail) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("type", "about:blank");
+        result.put("title", title(status));
+        result.put("status", status);
+        result.put("detail", detail);
+        return result;
+    }
+
+    private static String title(int status) {
+        return switch (status) {
+            case 400 -> "Bad Request";
+            case 401 -> "Unauthorized";
+            case 403 -> "Forbidden";
+            case 404 -> "Not Found";
+            case 405 -> "Method Not Allowed";
+            case 409 -> "Conflict";
+            case 415 -> "Unsupported Media Type";
+            case 503 -> "Service Unavailable";
+            default -> status >= 500 ? "Internal Server Error" : "Request failed";
+        };
+    }
+
+    private static void write(Context ctx, Map<String, Object> problem) {
+        ctx.status((Integer) problem.get("status")).json(problem).contentType("application/problem+json");
+    }
+
+    public record FieldValidationError(String field, String message) { }
 }
