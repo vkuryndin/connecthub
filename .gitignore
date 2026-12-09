@@ -46,3 +46,7 @@ bin/
 .env
 .env.*
 !.env.example
+
+# Local course materials
+/input/
+/inputs/

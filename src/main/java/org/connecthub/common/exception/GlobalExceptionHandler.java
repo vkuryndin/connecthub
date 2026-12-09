@@ -4,6 +4,7 @@ import io.javalin.config.JavalinConfig;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
 import jakarta.validation.ConstraintViolationException;
+import org.connecthub.contract.ServiceFailure;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -17,6 +18,15 @@ public final class GlobalExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     public void register(JavalinConfig config) {
+        config.routes.exception(ServiceFailure.class, (ex, ctx) -> {
+            int status = switch (ex.reason()) {
+                case INVALID_INPUT -> 400;
+                case FORBIDDEN -> 403;
+                case NOT_FOUND -> 404;
+                case CONFLICT -> 409;
+            };
+            write(ctx, problem(status, ex.getMessage()));
+        });
         config.routes.exception(ConstraintViolationException.class, (ex, ctx) -> {
             var errors = ex.getConstraintViolations().stream()
                     .map(v -> new FieldValidationError(v.getPropertyPath().toString(), v.getMessage()))

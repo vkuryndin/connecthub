@@ -1,6 +1,7 @@
 **
 !Dockerfile
-!build/
-!build/install/
-!build/install/connecthub/
-!build/install/connecthub/**
+!build.gradle.kts
+!settings.gradle.kts
+!VERSION
+!src/
+!src/**

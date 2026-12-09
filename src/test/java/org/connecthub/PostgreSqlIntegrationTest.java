@@ -3,7 +3,6 @@ package org.connecthub;
 import io.javalin.config.JavalinConfig;
 import org.connecthub.common.TransactionManager;
 import org.connecthub.common.logging.HttpRequestLogging;
-import org.connecthub.config.ApplicationConfig;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.BuildInfo;
 import org.connecthub.config.RequestValidator;
@@ -13,9 +12,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -30,22 +26,25 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
-@Testcontainers
 class PostgreSqlIntegrationTest {
-    @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:19.0")
-            .withDatabaseName("connecthub_test").withUsername("testuser").withPassword("testpassword");
+    private static TestDatabase database;
     private static ConnectHubApplication app;
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     @BeforeAll
-    static void start() {
-        app = ConnectHubApplication.start(new ApplicationConfig(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
-                POSTGRES.getPassword(), "test", 0, List.of("classpath:db/migration", "classpath:db/test-migration")),
-                List.of(new ProbeModule()));
+    static void start() throws Exception {
+        database = TestDatabase.open();
+        app = ConnectHubApplication.start(database.settings(), List.of(new ProbeModule()));
     }
+
     @AfterAll
-    static void stop() { if (app != null) app.close(); }
+    static void stop() throws Exception {
+        try {
+            if (app != null) app.close();
+        } finally {
+            if (database != null) database.close();
+        }
+    }
 
     private HttpResponse<String> get(String path) throws Exception {
         return HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port() + path))
@@ -97,6 +96,34 @@ class PostgreSqlIntegrationTest {
         assertEquals("ok", query("SELECT value FROM connecthub_test_migration_probe WHERE id = 1"));
     }
     @Test
+    void startsWithFiveIndependentDemoUsers() throws Exception {
+        assertEquals(5L, query("SELECT count(*) FROM users WHERE inviter_id IS NULL "
+                + "AND id = 'U' || right(login, 1) AND referral_code = 'DEMO000' || right(login, 1)"));
+        assertEquals(0L, query("SELECT count(*) FROM friend_requests"));
+        assertEquals(0L, query("SELECT count(*) FROM friendships"));
+    }
+
+    @Test
+    void enforcesOneOpenRequestForEitherDirectionAndKeepsHistory() throws Exception {
+        try (var connection = app.database().dataSource().getConnection(); var sql = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            try {
+                String insert = "INSERT INTO friend_requests (sender_id, recipient_id, status) VALUES ";
+                sql.executeUpdate(insert + "('U2','U3','pending')");
+                var savepoint = connection.setSavepoint();
+                var conflict = assertThrows(java.sql.SQLException.class,
+                        () -> sql.executeUpdate(insert + "('U3','U2','pending')"));
+                assertEquals("23505", conflict.getSQLState());
+                connection.rollback(savepoint);
+                sql.executeUpdate("UPDATE friend_requests SET status='rejected' WHERE sender_id='U2'");
+                assertEquals(1, sql.executeUpdate(insert + "('U3','U2','pending')"));
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
     void exposesEnvironmentHealthWithoutAuthentication() throws Exception {
         for (String path : List.of("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness")) {
             assertEquals("UP", getJson(path).getString("status"));
@@ -118,11 +145,6 @@ class PostgreSqlIntegrationTest {
         assertFalse(body.toString().contains("testpassword"));
     }
 
-    private ApplicationConfig testSettings() {
-        return new ApplicationConfig(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(),
-                "test", 0, List.of("classpath:db/migration", "classpath:db/test-migration"));
-    }
-
     private HttpResponse<String> get(ConnectHubApplication instance, String path) throws Exception {
         return HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + instance.port() + path))
                 .timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -141,14 +163,14 @@ class PostgreSqlIntegrationTest {
     @Test
     void reportsDatabaseFailureWithoutMarkingServerAsDead() throws Exception {
         // Separate application instance: leave the shared test fixture intact.
-        try (var instance = ConnectHubApplication.start(testSettings())) {
+        try (var instance = ConnectHubApplication.start(database.settings())) {
             instance.database().dataSource().close();
             for (String path : List.of("/actuator/health", "/actuator/health/readiness", "/actuator/health/environment")) {
                 var response = get(instance, path);
                 assertEquals(503, response.statusCode(), path);
                 var body = new JSONObject(response.body());
                 assertEquals("DOWN", body.getString("status"), path);
-                assertFalse(response.body().contains(POSTGRES.getPassword()));
+                assertFalse(response.body().contains(database.settings().databasePassword()));
                 if (path.endsWith("/environment")) {
                     assertEquals("DOWN", body.getJSONObject("components").getJSONObject("runtimeInfo")
                             .getJSONObject("details").getJSONObject("database").getString("status"));
@@ -162,7 +184,7 @@ class PostgreSqlIntegrationTest {
 
     @Test
     void repeatedCloseIsSafe() {
-        var instance = ConnectHubApplication.start(testSettings());
+        var instance = ConnectHubApplication.start(database.settings());
         try (instance) {
             instance.close();
         }
@@ -174,7 +196,7 @@ class PostgreSqlIntegrationTest {
     void closesResourcesAndPreservesDataAcrossApplicationRestart() throws Exception {
         try {
             org.connecthub.config.DatabaseConfig stoppedDatabase;
-            try (var instance = ConnectHubApplication.start(testSettings())) {
+            try (var instance = ConnectHubApplication.start(database.settings())) {
                 stoppedDatabase = instance.database();
                 try (var connection = stoppedDatabase.dataSource().getConnection();
                      var statement = connection.prepareStatement("INSERT INTO connecthub_test_migration_probe (id, value) VALUES (2, ?)")) {
@@ -184,7 +206,7 @@ class PostgreSqlIntegrationTest {
             }
             assertTrue(stoppedDatabase.dataSource().isClosed());
             assertFalse(stoppedDatabase.sessionFactory().isOpen());
-            try (var restarted = ConnectHubApplication.start(testSettings())) {
+            try (var restarted = ConnectHubApplication.start(database.settings())) {
                 var response = get(restarted, "/actuator/health");
                 assertEquals(200, response.statusCode());
                 assertEquals("UP", new JSONObject(response.body()).getString("status"));

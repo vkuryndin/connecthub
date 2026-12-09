@@ -74,6 +74,20 @@ class OpenApiConfigTest {
     }
 
     @Test
+    void exposesTargetContractSeparatelyFromImplementedRoutes() throws Exception {
+        var response = get("/v3/api-docs/contract.yaml");
+        assertEquals(200, response.statusCode());
+        var contract = new JSONObject(new YAMLMapper().readValue(body(response), Map.class));
+        assertEquals(11, contract.getJSONObject("paths").length());
+        var errors = contract.getJSONObject("paths").getJSONObject("/api/users")
+                .getJSONObject("post").getJSONObject("responses").getJSONObject("409").getJSONObject("content");
+        assertTrue(errors.has("application/problem+json"));
+        var live = new JSONObject(body(get("/v3/api-docs")));
+        assertFalse(live.getJSONObject("paths").has("/api/users"));
+        assertTrue(live.getJSONObject("components").getJSONObject("schemas").has("Error"));
+    }
+
+    @Test
     void returnsSwaggerConfiguration() throws Exception {
         var response = get("/v3/api-docs/swagger-config");
         assertEquals(200, response.statusCode());

@@ -1,6 +1,9 @@
 name: Static Code Analysis
 
 on:
+  pull_request:
+    branches: [master]
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -10,18 +13,14 @@ permissions:
 jobs:
   analyze:
     runs-on: ubuntu-24.04
+    container:
+      image: gradle:9.9.3-jdk17@sha256:aa1e3bfefad26736c02d5d359647a931558a7442077be97caa4b523b16d80adc
+      options: --user 0
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: gradle/actions/setup-gradle@v6
 
       - uses: github/codeql-action/init@v4
         with:
@@ -30,8 +29,7 @@ jobs:
 
       - name: Compile Java sources
         run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon --no-build-cache clean compileJava compileTestJava
+          gradle --no-daemon --no-build-cache clean compileJava compileTestJava
 
       - name: Analyze code
         uses: github/codeql-action/analyze@v4

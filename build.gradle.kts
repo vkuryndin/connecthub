@@ -72,9 +72,17 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
 sourceSets.main { resources.srcDir(generateBuildInfo) }
 tasks.processResources { dependsOn(generateBuildInfo) }
 
+// Cache downloaded JVM dependencies in a Docker layer shared by the app and test images.
+tasks.register("prepareDockerDependencies") {
+    val classpaths = listOf("compileClasspath", "runtimeClasspath", "testCompileClasspath",
+        "testRuntimeClasspath", "jacocoAgent", "jacocoAnt").map(configurations::named)
+    doLast { classpaths.forEach { it.get().resolve() } }
+}
+
 tasks.withType<JavaCompile>().configureEach { options.encoding = "UTF-8" }
 tasks.test {
     useJUnitPlatform()
+    testLogging.events("passed", "skipped", "failed")
     inputs.file(rootProject.file("VERSION"))
     inputs.property("runIntegrationTests", providers.environmentVariable("RUN_INTEGRATION_TESTS").orElse("false"))
 }

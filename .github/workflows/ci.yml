@@ -1,35 +1,52 @@
 name: CI
 on:
-  push:
   pull_request:
+    branches: [master]
+  merge_group:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      RUN_INTEGRATION_TESTS: 'true'
+    name: Docker / ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Build and test
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon clean build jacocoTestReport
-      - name: Upload reports and distribution
+      - name: Start the team environment
+        run: docker compose up --build -d --wait
+      - name: Run unit, database and HTTP tests inside Docker
+        run: docker compose run --build --name ci-tests tests
+      - name: Collect reports and distribution
         if: always()
-        uses: actions/upload-artifact@v7
+        run: |
+          if docker container inspect ci-tests >/dev/null 2>&1; then
+            docker cp ci-tests:/home/gradle/project/build ./ci-build
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: ci-reports
+          name: ci-reports-${{ matrix.arch }}
           path: |
-            build/reports/
-            build/test-results/
-            build/install/connecthub/
+            ci-build/reports/
+            ci-build/test-results/
+            ci-build/install/connecthub/
           if-no-files-found: warn
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose --profile test logs --no-color
+      - name: Stop temporary environment
+        if: always()
+        run: docker compose --profile test down --volumes

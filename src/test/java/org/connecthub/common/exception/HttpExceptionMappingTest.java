@@ -3,6 +3,7 @@ package org.connecthub.common.exception;
 import io.javalin.Javalin;
 import io.javalin.http.NotFoundResponse;
 import io.javalin.json.JavalinJackson3;
+import org.connecthub.contract.ServiceFailure;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -29,6 +30,9 @@ class HttpExceptionMappingTest {
             config.jsonMapper(new JavalinJackson3());
             new GlobalExceptionHandler().register(config);
             config.routes.post("/write-only", ctx -> ctx.status(204));
+            config.routes.get("/domain/{reason}", ctx -> {
+                throw new ServiceFailure(ServiceFailure.Reason.valueOf(ctx.pathParam("reason")), "Public detail");
+            });
             config.routes.get("/missing", ctx -> { throw new NotFoundResponse(); });
             config.routes.get("/failure", ctx -> { throw new IllegalStateException("private diagnostic details"); });
         });
@@ -47,6 +51,12 @@ class HttpExceptionMappingTest {
         assertEquals(status, problem.getInt("status"));
         assertEquals("about:blank", problem.getString("type"));
         return problem;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"INVALID_INPUT,400", "FORBIDDEN,403", "NOT_FOUND,404", "CONFLICT,409"})
+    void mapsDomainFailuresToTheContract(String reason, int status) throws Exception {
+        assertEquals("Public detail", getProblem("/domain/" + reason, status).getString("detail"));
     }
 
     @Test

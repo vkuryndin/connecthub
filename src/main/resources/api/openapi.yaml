@@ -1,0 +1,783 @@
+openapi: 3.0.4
+info:
+  title: Сервис друзей и реферальных приглашений
+  version: 1.0.0
+  description: |-
+    Целевой контракт команды для реализации. Реализованные маршруты перечислены в /v3/api-docs.
+
+    REST API учебного сервиса. Реферальные приглашения и дружеские связи учитываются независимо.
+
+    ### Идентификация
+
+    Регистрация открыта всем. У сервиса одна роль — зарегистрированный пользователь.
+    Для остальных операций передавайте ID зарегистрированного пользователя в тестовом
+    заголовке `X-User-Id`. В Swagger UI введите этот ID через **Authorize**. Маршруты `/api/me` относятся
+    к текущему пользователю. Заголовок имитирует уже установленную личность в учебном прототипе.
+
+    ### Проверочные данные
+
+    - `U1`, `user1`, `DEMO0001`
+    - `U2`, `user2`, `DEMO0002`
+    - `U3`, `user3`, `DEMO0003`
+    - `U4`, `user4`, `DEMO0004`
+    - `U5`, `user5`, `DEMO0005`
+
+    В стартовом наборе между этими пользователями отсутствуют приглашения, открытые заявки и дружеские связи.
+    Перед каждым сценарием подготовьте соответствующее исходное состояние. Для операций над заявкой используйте
+    ID из ответа на её отправку. В примерах этот ID обозначен как `R1`.
+
+    ### Технические условия
+
+    Сервис на Java работает локально. Рекомендуется Java 17, допустимы более новые версии.
+    Spring Framework, Spring Boot, Quarkus, Micronaut и аналогичные комплексные серверные фреймворки запрещены.
+
+    Пользователи, реферальные коды, приглашения, заявки с их статусами и действующие дружеские связи сохраняются
+    в реляционной базе данных и остаются доступны после перезапуска. Изменения связанных записей выполняются
+    в одной транзакции.
+
+    **🟥 Дополнительно по заданию** обозначает необязательные возможности из технического задания.
+servers:
+  - url: /
+    description: Текущий сервер
+tags:
+  - name: Регистрация
+  - name: Реферальные приглашения
+  - name: Заявки в друзья
+  - name: Друзья
+security:
+  - UserIdHeader: []
+paths:
+  /api/users:
+    post:
+      tags: [Регистрация]
+      operationId: registerUser
+      summary: Зарегистрировать пользователя
+      description: |-
+        Передайте уникальный логин. При регистрации по приглашению передайте также реферальный код.
+        Ввод кода вручную и получение кода из ссылки обрабатываются одинаково. Для ссылки
+        `/join?ref=DEMO0001` передайте значение `ref` в поле `referralCode`.
+
+        Сервис присваивает пользователю уникальный ID и генерирует его персональный реферальный код.
+        Если сгенерированный код уже существует, сервис генерирует другой.
+
+        При регистрации по приглашению сервис проверяет, что логин свободен и код существует.
+        Пользователь и реферальная связь создаются в одной транзакции. При ошибке новые записи отсутствуют.
+        Пригласивший закрепляется при регистрации. Добавить или изменить пригласившего после регистрации нельзя.
+        Регистрация по приглашению оставляет списки друзей без изменений.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+            examples:
+              withoutReferral:
+                summary: Регистрация без приглашения
+                value:
+                  login: user6
+              withReferral:
+                summary: Регистрация по коду пользователя U1
+                value:
+                  login: user6
+                  referralCode: DEMO0001
+              unknownReferral:
+                summary: Неизвестный реферальный код
+                value:
+                  login: user6
+                  referralCode: ZZZZ9999
+              duplicateLoginWithOwnCode:
+                summary: Повторная регистрация с собственным кодом
+                value:
+                  login: user1
+                  referralCode: DEMO0001
+      responses:
+        '200':
+          description: Пользователь зарегистрирован. При регистрации по приглашению возвращается ID пригласившего.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/RegistrationWithoutReferral'
+                  - $ref: '#/components/schemas/RegistrationWithReferral'
+              examples:
+                withoutReferral:
+                  summary: Пользователь создан без приглашения
+                  value:
+                    id: U6
+                    referralCode: DEMO0006
+                withReferral:
+                  summary: Пользователь создан по приглашению U1
+                  value:
+                    id: U6
+                    referralCode: DEMO0006
+                    inviterId: U1
+        '400':
+          description: Некорректные данные или неизвестный реферальный код.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidData:
+                  summary: Некорректные данные
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: Проверьте логин и формат реферального кода.
+                unknownReferral:
+                  summary: Неизвестный реферальный код
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: Реферальный код не найден.
+        '409':
+          description: Логин уже занят, в том числе при повторной регистрации с собственным реферальным кодом.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: Пользователь с таким логином уже существует.
+  /api/me/referral-code:
+    get:
+      tags: [Реферальные приглашения]
+      operationId: getMyReferralCode
+      summary: Получить свой реферальный код
+      description: |-
+        Возвращает уникальный код, присвоенный текущему пользователю при регистрации. Код постоянный,
+        действует бессрочно и может использоваться для любого количества приглашений.
+
+        При повторном запросе с `X-User-Id: U1` снова возвращается `DEMO0001`.
+      responses:
+        '200':
+          description: Персональный реферальный код.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyReferralCode'
+              example:
+                referralCode: DEMO0001
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/me/referrals:
+    get:
+      tags: [Реферальные приглашения]
+      operationId: listMyReferrals
+      summary: Получить список приглашённых
+      description: |-
+        Возвращает ID и логины пользователей, зарегистрированных по коду текущего пользователя, и их общее количество.
+        Удаление дружбы сохраняет реферальную связь.
+
+        После регистрации `U6` по коду `DEMO0001` в списке `U1` один приглашённый. У `U2` в этом сценарии список пуст.
+      responses:
+        '200':
+          description: Список приглашённых и их общее количество.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitedUsers'
+              examples:
+                withUsers:
+                  summary: Один приглашённый у U1
+                  value:
+                    total: 1
+                    users:
+                      - id: U6
+                        login: user6
+                empty:
+                  summary: Пустой список у U2
+                  value:
+                    total: 0
+                    users: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/friend-requests:
+    post:
+      tags: [Заявки в друзья]
+      operationId: sendFriendRequest
+      summary: Отправить заявку в друзья
+      description: |-
+        Передайте ID другого зарегистрированного пользователя. Сервис присваивает новой заявке уникальный ID
+        и устанавливает статус `pending`.
+
+        - Открытая заявка в том же направлении возвращается с прежним ID и ответом `200`.
+        - Открытая встречная заявка или действующая дружба приводит к ответу `409`.
+        - После отклонения можно создать новую заявку.
+
+        **🟥 Дополнительно по заданию.** После отмены можно создать новую заявку. При одновременной встречной отправке
+        один запрос создаёт заявку, второй получает `409`. Сохраняется одна открытая заявка. Параллельные повторные
+        запросы не создают дубликатов.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FriendRequestInput'
+            examples:
+              fromU2ToU3:
+                summary: От пользователя U2 пользователю U3
+                value:
+                  recipientId: U3
+              fromU3ToU2:
+                summary: Встречная заявка от U3 пользователю U2
+                value:
+                  recipientId: U2
+      responses:
+        '200':
+          description: ID и статус новой или уже открытой заявки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SentFriendRequest'
+              example:
+                id: R1
+                status: pending
+        '400':
+          description: Некорректные данные или попытка отправить заявку самому себе.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidData:
+                  summary: Некорректные данные
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: Укажите ID получателя.
+                selfRequest:
+                  summary: Заявка самому себе
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: Нельзя отправить заявку самому себе.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Получатель заявки отсутствует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                type: about:blank
+                title: Not Found
+                status: 404
+                detail: Пользователь с указанным ID не найден.
+        '409':
+          description: Дружба уже существует или встречная заявка ожидает решения.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                alreadyFriends:
+                  summary: Пользователи уже друзья
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: Пользователи уже являются друзьями.
+                reverseRequest:
+                  summary: Уже есть открытая встречная заявка
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: Встречная заявка уже ожидает решения.
+  /api/me/friend-requests/incoming:
+    get:
+      tags: [Заявки в друзья]
+      operationId: listIncomingFriendRequests
+      summary: Получить входящие заявки
+      description: |-
+        Возвращает только заявки текущего пользователя, ожидающие решения. В каждой записи указаны
+        ID заявки, ID отправителя и статус `pending`.
+
+        После отправки заявки от `U2` к `U3` заявка видна во входящих у `U3`. У `U2` в этом сценарии список пуст.
+      responses:
+        '200':
+          description: Входящие заявки, ожидающие решения.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/IncomingFriendRequest'
+              examples:
+                pending:
+                  summary: Входящая заявка у U3
+                  value:
+                    - id: R1
+                      senderId: U2
+                      status: pending
+                empty:
+                  summary: Пустой список у U2
+                  value: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/friend-requests/{requestId}/accept:
+    post:
+      tags: [Заявки в друзья]
+      operationId: acceptFriendRequest
+      summary: Принять заявку
+      description: |-
+        Только получатель может принять открытую заявку. Статус меняется с `pending` на `accepted`,
+        и в той же транзакции создаётся двусторонняя дружеская связь.
+
+        Повторное принятие возвращает `200` со статусом `accepted`. Дружба не дублируется и не восстанавливается,
+        если связь была удалена. Попытка принять отклонённую заявку возвращает `409`.
+
+        **🟥 Дополнительно по заданию.** При параллельном принятии одной заявки создаётся только одна дружеская связь.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Заявка принята.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedFriendRequest'
+              example:
+                status: accepted
+        '400':
+          $ref: '#/components/responses/InvalidPathId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NotRecipient'
+        '404':
+          $ref: '#/components/responses/RequestNotFound'
+        '409':
+          description: Текущее состояние заявки не допускает принятия.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: Отклонённую заявку нельзя принять.
+  /api/friend-requests/{requestId}/reject:
+    post:
+      tags: [Заявки в друзья]
+      operationId: rejectFriendRequest
+      summary: Отклонить заявку
+      description: |-
+        Только получатель может отклонить открытую заявку. Статус меняется с `pending` на `rejected`.
+        Решение сохраняется, дружеская связь не создаётся, и отправитель может подать новую заявку.
+
+        Повторное отклонение возвращает `200` со статусом `rejected`. Попытка отклонить принятую заявку
+        возвращает `409`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Заявка отклонена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RejectedFriendRequest'
+              example:
+                status: rejected
+        '400':
+          $ref: '#/components/responses/InvalidPathId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NotRecipient'
+        '404':
+          $ref: '#/components/responses/RequestNotFound'
+        '409':
+          description: Текущее состояние заявки не допускает отклонения.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: Принятую заявку нельзя отклонить.
+  /api/me/friends:
+    get:
+      tags: [Друзья]
+      operationId: listMyFriends
+      summary: Получить список друзей
+      description: |-
+        Возвращает ID и логины друзей текущего пользователя. Список содержит только действующие дружеские связи.
+        Каждый друг встречается в списке один раз.
+
+        После принятия заявки от `U2` к `U3` пользователи видят друг друга в своих списках друзей.
+      responses:
+        '200':
+          description: Список текущих друзей.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserSummary'
+              examples:
+                friendsOfU2:
+                  summary: Список друзей U2
+                  value:
+                    - id: U3
+                      login: user3
+                friendsOfU3:
+                  summary: Список друзей U3
+                  value:
+                    - id: U2
+                      login: user2
+                empty:
+                  summary: Дружеских связей нет
+                  value: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/me/friends/{friendId}:
+    delete:
+      tags: [Друзья]
+      operationId: deleteFriend
+      summary: Удалить из друзей
+      description: |-
+        Любой участник дружбы может удалить другого из своего списка. Дружеская связь удаляется для обоих.
+        Удаление и повторное удаление завершаются с кодом `204`.
+
+        Реферальные связи сохраняются. Например, если `U6` зарегистрировался по коду `U1`, затем стал другом `U1`
+        и удалил его из друзей, `U6` остаётся в списке приглашённых у `U1`.
+      parameters:
+        - name: friendId
+          in: path
+          required: true
+          description: ID пользователя, которого нужно удалить из друзей.
+          schema:
+            $ref: '#/components/schemas/UserId'
+          example: U1
+      responses:
+        '204':
+          description: Дружеская связь удалена или уже отсутствует. Тело ответа пустое.
+        '400':
+          $ref: '#/components/responses/InvalidPathId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/me/friend-requests/outgoing:
+    get:
+      tags: [Заявки в друзья]
+      operationId: listOutgoingFriendRequests
+      summary: 🟥 Дополнительно по заданию. Получить исходящие заявки
+      description: Возвращает заявки текущего пользователя с ID заявки, ID получателя и текущим статусом.
+      responses:
+        '200':
+          description: Список отправленных заявок.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OutgoingFriendRequest'
+              examples:
+                pending:
+                  summary: У U2 есть открытая заявка к U3
+                  value:
+                    - id: R1
+                      recipientId: U3
+                      status: pending
+                cancelled:
+                  summary: U2 отменил заявку к U3
+                  value:
+                    - id: R1
+                      recipientId: U3
+                      status: cancelled
+                empty:
+                  summary: Исходящих заявок нет
+                  value: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/friend-requests/{requestId}/cancel:
+    post:
+      tags: [Заявки в друзья]
+      operationId: cancelFriendRequest
+      summary: 🟥 Дополнительно по заданию. Отменить отправленную заявку
+      description: |-
+        Отправитель может отменить собственную заявку со статусом `pending`. После отмены статус меняется
+        на `cancelled`. Отправитель может подать новую заявку тому же пользователю.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Заявка отменена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelledFriendRequest'
+              example:
+                status: cancelled
+        '400':
+          $ref: '#/components/responses/InvalidPathId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Отменить заявку может только её отправитель.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                type: about:blank
+                title: Forbidden
+                status: 403
+                detail: Отменить заявку может только её отправитель.
+        '404':
+          $ref: '#/components/responses/RequestNotFound'
+        '409':
+          description: Заявка уже закрыта.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: Отменить можно только открытую заявку.
+components:
+  securitySchemes:
+    UserIdHeader:
+      type: apiKey
+      in: header
+      name: X-User-Id
+      description: Тестовый заголовок с ID зарегистрированного пользователя, например `U1`.
+  parameters:
+    RequestId:
+      name: requestId
+      in: path
+      required: true
+      description: ID заявки из ответа на её отправку.
+      schema:
+        $ref: '#/components/schemas/FriendRequestId'
+  responses:
+    InvalidPathId:
+      description: Некорректный ID в пути запроса.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: Укажите корректный ID.
+    Unauthorized:
+      description: Тестовый заголовок X-User-Id отсутствует или переданный ID пользователя не распознан.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            type: about:blank
+            title: Unauthorized
+            status: 401
+            detail: Передайте ID зарегистрированного пользователя в заголовке X-User-Id.
+    NotRecipient:
+      description: Принять или отклонить заявку может только её получатель.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            type: about:blank
+            title: Forbidden
+            status: 403
+            detail: Эта заявка адресована другому пользователю.
+    RequestNotFound:
+      description: Заявка с указанным ID не найдена.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            detail: Заявка с указанным ID не найдена.
+  schemas:
+    UserId:
+      type: string
+      minLength: 1
+      description: Уникальный идентификатор пользователя.
+      example: U1
+    FriendRequestId:
+      type: string
+      minLength: 1
+      description: Уникальный идентификатор заявки.
+      example: R1
+    Login:
+      type: string
+      minLength: 1
+      description: Логин пользователя. При регистрации должен быть уникальным.
+      example: user1
+    ReferralCode:
+      type: string
+      minLength: 8
+      maxLength: 8
+      pattern: '^[A-Z0-9]{8}$'
+      description: Постоянный реферальный код из восьми заглавных латинских букв и цифр.
+      example: DEMO0001
+    Registration:
+      type: object
+      additionalProperties: false
+      required: [login]
+      properties:
+        login:
+          $ref: '#/components/schemas/Login'
+        referralCode:
+          $ref: '#/components/schemas/ReferralCode'
+    RegistrationWithoutReferral:
+      type: object
+      additionalProperties: false
+      required: [id, referralCode]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        referralCode:
+          $ref: '#/components/schemas/ReferralCode'
+    RegistrationWithReferral:
+      type: object
+      additionalProperties: false
+      required: [id, referralCode, inviterId]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        referralCode:
+          $ref: '#/components/schemas/ReferralCode'
+        inviterId:
+          $ref: '#/components/schemas/UserId'
+    MyReferralCode:
+      type: object
+      additionalProperties: false
+      required: [referralCode]
+      properties:
+        referralCode:
+          $ref: '#/components/schemas/ReferralCode'
+    UserSummary:
+      type: object
+      additionalProperties: false
+      required: [id, login]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        login:
+          $ref: '#/components/schemas/Login'
+    InvitedUsers:
+      type: object
+      additionalProperties: false
+      required: [total, users]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          description: Общее количество приглашённых пользователей.
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSummary'
+    FriendRequestInput:
+      type: object
+      additionalProperties: false
+      required: [recipientId]
+      properties:
+        recipientId:
+          $ref: '#/components/schemas/UserId'
+    SentFriendRequest:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/FriendRequestId'
+        status:
+          $ref: '#/components/schemas/PendingStatus'
+    IncomingFriendRequest:
+      type: object
+      additionalProperties: false
+      required: [id, senderId, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/FriendRequestId'
+        senderId:
+          $ref: '#/components/schemas/UserId'
+        status:
+          $ref: '#/components/schemas/PendingStatus'
+    OutgoingFriendRequest:
+      type: object
+      additionalProperties: false
+      required: [id, recipientId, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/FriendRequestId'
+        recipientId:
+          $ref: '#/components/schemas/UserId'
+        status:
+          type: string
+          description: Текущий статус исходящей заявки.
+          enum: [pending, accepted, rejected, cancelled]
+    PendingStatus:
+      type: string
+      description: Заявка ожидает решения получателя.
+      enum: [pending]
+    AcceptedFriendRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [accepted]
+    RejectedFriendRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [rejected]
+    CancelledFriendRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [cancelled]
+    Error:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string

@@ -1,11 +1,17 @@
 name: Security Scan - OWASP
 on:
+  pull_request:
+    branches: [master]
+  merge_group:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   dependency-check:
     runs-on: ubuntu-24.04
+    container:
+      image: gradle:9.9.3-jdk17@sha256:aa1e3bfefad26736c02d5d359647a931558a7442077be97caa4b523b16d80adc
+      options: --user 0
     timeout-minutes: 90
     env:
       ODC_VERSION: '13.0.0'
@@ -18,11 +24,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v6
       - name: Collect resolved runtime and test dependencies
         shell: bash
         run: |
@@ -47,8 +48,7 @@ jobs:
               }
           }
           GRADLE
-          chmod +x gradlew
-          ./gradlew --no-daemon --no-configuration-cache \
+          gradle --no-daemon --no-configuration-cache \
             -I "$RUNNER_TEMP/collect-security-dependencies.gradle" collectSecurityDependencies
           for scope in runtimeClasspath testRuntimeClasspath; do
             test -n "$(find "build/security-scan/dependencies/$scope" -type f -name '*.jar' -print -quit)"
