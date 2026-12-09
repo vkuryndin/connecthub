@@ -3,12 +3,17 @@ package org.connecthub.config;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import io.javalin.http.UnsupportedMediaTypeResponse;
+import io.javalin.json.JavalinJackson3;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
+import tools.jackson.databind.type.LogicalType;
 
 /** Explicit Jakarta Bean Validation without a dependency on a server framework. */
 public final class RequestValidator implements AutoCloseable {
@@ -16,6 +21,16 @@ public final class RequestValidator implements AutoCloseable {
     private final ValidatorFactory factory = Validation.byDefaultProvider().configure()
             .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory();
     private final Validator validator = factory.getValidator();
+
+    /** Отклоняет лишние поля и значения неверного типа согласно контракту API. */
+    public static JavalinJackson3 apiJsonMapper() {
+        return new JavalinJackson3().updateMapper(builder -> builder
+                .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .withCoercionConfig(LogicalType.Textual, coercion -> coercion
+                        .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+                        .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                        .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail)));
+    }
 
     public <T> T validate(T value) {
         var violations = validator.validate(value);

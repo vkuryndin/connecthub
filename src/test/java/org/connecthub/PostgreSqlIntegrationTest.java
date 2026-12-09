@@ -3,7 +3,6 @@ package org.connecthub;
 import io.javalin.config.JavalinConfig;
 import org.connecthub.common.TransactionManager;
 import org.connecthub.common.logging.HttpRequestLogging;
-import org.connecthub.config.ApplicationConfig;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.BuildInfo;
 import org.connecthub.config.RequestValidator;
@@ -13,9 +12,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -30,22 +26,25 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
-@Testcontainers
 class PostgreSqlIntegrationTest {
-    @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:19.0")
-            .withDatabaseName("connecthub_test").withUsername("testuser").withPassword("testpassword");
+    private static TestDatabase database;
     private static ConnectHubApplication app;
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     @BeforeAll
-    static void start() {
-        app = ConnectHubApplication.start(new ApplicationConfig(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
-                POSTGRES.getPassword(), "test", 0, List.of("classpath:db/migration", "classpath:db/test-migration")),
-                List.of(new ProbeModule()));
+    static void start() throws Exception {
+        database = TestDatabase.open();
+        app = ConnectHubApplication.start(database.settings(), List.of(new ProbeModule()));
     }
+
     @AfterAll
-    static void stop() { if (app != null) app.close(); }
+    static void stop() throws Exception {
+        try {
+            if (app != null) app.close();
+        } finally {
+            if (database != null) database.close();
+        }
+    }
 
     private HttpResponse<String> get(String path) throws Exception {
         return HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port() + path))
@@ -88,7 +87,7 @@ class PostgreSqlIntegrationTest {
 
     @Test
     void connectsToPostgreSql19() throws Exception {
-        assertEquals("connecthub_test", query("SELECT current_database()"));
+        assertEquals(database.schema(), query("SELECT current_schema()"));
         assertEquals(19, query("SELECT current_setting('server_version_num')::integer / 10000"));
         assertTrue(app.database().sessionFactory().isOpen());
     }
@@ -111,16 +110,11 @@ class PostgreSqlIntegrationTest {
         assertFalse(runtime.getString("hostname").isBlank());
         assertTrue(runtime.has("ipAddresses"));
         var db = details.getJSONObject("database");
-        assertEquals("connecthub_test", db.getString("name"));
+        assertEquals(query("SELECT current_database()"), db.getString("name"));
         assertTrue(db.getString("version").startsWith("19."));
         assertFalse(db.getString("server_address").isBlank());
-        assertEquals(5432, db.getInt("server_port"));
-        assertFalse(body.toString().contains("testpassword"));
-    }
-
-    private ApplicationConfig testSettings() {
-        return new ApplicationConfig(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(),
-                "test", 0, List.of("classpath:db/migration", "classpath:db/test-migration"));
+        assertEquals(query("SELECT inet_server_port()"), db.getInt("server_port"));
+        assertFalse(body.toString().contains(database.settings().databasePassword()));
     }
 
     private HttpResponse<String> get(ConnectHubApplication instance, String path) throws Exception {
@@ -141,14 +135,14 @@ class PostgreSqlIntegrationTest {
     @Test
     void reportsDatabaseFailureWithoutMarkingServerAsDead() throws Exception {
         // Separate application instance: leave the shared test fixture intact.
-        try (var instance = ConnectHubApplication.start(testSettings())) {
+        try (var instance = ConnectHubApplication.start(database.settings())) {
             instance.database().dataSource().close();
             for (String path : List.of("/actuator/health", "/actuator/health/readiness", "/actuator/health/environment")) {
                 var response = get(instance, path);
                 assertEquals(503, response.statusCode(), path);
                 var body = new JSONObject(response.body());
                 assertEquals("DOWN", body.getString("status"), path);
-                assertFalse(response.body().contains(POSTGRES.getPassword()));
+                assertFalse(response.body().contains(database.settings().databasePassword()));
                 if (path.endsWith("/environment")) {
                     assertEquals("DOWN", body.getJSONObject("components").getJSONObject("runtimeInfo")
                             .getJSONObject("details").getJSONObject("database").getString("status"));
@@ -162,7 +156,7 @@ class PostgreSqlIntegrationTest {
 
     @Test
     void repeatedCloseIsSafe() {
-        var instance = ConnectHubApplication.start(testSettings());
+        var instance = ConnectHubApplication.start(database.settings());
         try (instance) {
             instance.close();
         }
@@ -174,7 +168,7 @@ class PostgreSqlIntegrationTest {
     void closesResourcesAndPreservesDataAcrossApplicationRestart() throws Exception {
         try {
             org.connecthub.config.DatabaseConfig stoppedDatabase;
-            try (var instance = ConnectHubApplication.start(testSettings())) {
+            try (var instance = ConnectHubApplication.start(database.settings())) {
                 stoppedDatabase = instance.database();
                 try (var connection = stoppedDatabase.dataSource().getConnection();
                      var statement = connection.prepareStatement("INSERT INTO connecthub_test_migration_probe (id, value) VALUES (2, ?)")) {
@@ -184,7 +178,7 @@ class PostgreSqlIntegrationTest {
             }
             assertTrue(stoppedDatabase.dataSource().isClosed());
             assertFalse(stoppedDatabase.sessionFactory().isOpen());
-            try (var restarted = ConnectHubApplication.start(testSettings())) {
+            try (var restarted = ConnectHubApplication.start(database.settings())) {
                 var response = get(restarted, "/actuator/health");
                 assertEquals(200, response.statusCode());
                 assertEquals("UP", new JSONObject(response.body()).getString("status"));

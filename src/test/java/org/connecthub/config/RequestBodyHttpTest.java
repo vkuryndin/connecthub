@@ -1,7 +1,6 @@
 package org.connecthub.config;
 
 import io.javalin.Javalin;
-import io.javalin.json.JavalinJackson3;
 import jakarta.validation.constraints.NotBlank;
 import org.connecthub.common.exception.GlobalExceptionHandler;
 import org.json.JSONObject;
@@ -30,7 +29,7 @@ class RequestBodyHttpTest {
     static void start() {
         validator = new RequestValidator();
         server = Javalin.create(config -> {
-            config.jsonMapper(new JavalinJackson3());
+            config.jsonMapper(RequestValidator.apiJsonMapper());
             new GlobalExceptionHandler().register(config);
             config.routes.post("/test", ctx -> ctx.json(validator.readBody(ctx, Input.class)));
             config.routes.get("/test/{id}", ctx -> ctx.json(ctx.pathParamAsClass("id", Integer.class).get()));
