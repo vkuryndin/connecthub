@@ -96,6 +96,7 @@ jobs:
             --data "$ODC_DATA" \
             --noupdate \
             --disableOssIndex \
+            --suppression dependency-check-suppressions.xml \
             --scan build/security-scan/dependencies/runtimeClasspath \
             --scan build/security-scan/dependencies/testRuntimeClasspath \
             --format HTML --format JSON \
