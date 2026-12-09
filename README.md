@@ -15,7 +15,7 @@ docker compose run --rm --build tests
 
 Вторая команда запускает JUnit, интеграционные проверки и JaCoCo внутри контейнера. Тесты обращаются к отдельному PostgreSQL и проверяют собранный сервис через Nginx. После работы выполните `docker compose --profile test down`. Данные рабочего стенда сохраняются в именованном томе.
 
-[Пять задач, границы ответственности, ветки и приёмка](docs/TEAM.md) · [Интерфейсы сервисов](src/main/java/org/connecthub/contract/) · [Целевой OpenAPI](src/main/resources/api/openapi.yaml)
+[Интерфейсы модулей, пять задач и правила работы](docs/TEAM.md) · [Целевой OpenAPI](src/main/resources/api/openapi.yaml)
 
 ## Технологический стек
 
@@ -47,7 +47,7 @@ flowchart TB
     APP["ConnectHubApplication<br/>Запуск и жизненный цикл приложения"]
     MOD["ModuleConfig / ApplicationModule<br/>Регистрация сущностей, маршрутов и OpenAPI"]
 
-    subgraph MODULES["Функциональные модули (планируемая реализация)"]
+    subgraph MODULES["Функциональные модули"]
         direction LR
         USER["user<br/>HTTP Handlers · DTO<br/>Services · Repositories · Entities"]
         REF["referral<br/>HTTP Handlers · DTO<br/>Services · Repositories · Entities"]
@@ -118,7 +118,7 @@ flowchart TB
 - Настроены Javalin, Hibernate ORM, HikariCP и Flyway.
 - Реализованы `TransactionManager`, `RequestValidator` и `GlobalExceptionHandler`. Ошибки API возвращаются в формате Problem Details (`application/problem+json`).
 - HTTP-запросы и сообщения приложения связываются через `X-Request-Id` и MDC.
-- Подключение сущностей, HTTP-маршрутов и описаний OpenAPI выполняется через `ApplicationModule` и `ModuleConfig`.
+- При старте зарегистрированы [UserModule](src/main/java/org/connecthub/user/UserModule.java), [ReferralModule](src/main/java/org/connecthub/referral/ReferralModule.java) и [FriendshipModule](src/main/java/org/connecthub/friendship/FriendshipModule.java). У каждого свои интерфейсы сервисов и DTO. Реализованные маршруты добавляются в соответствующий модуль вместе с их описанием OpenAPI.
 - Доступны Swagger UI, OpenAPI JSON и YAML, Health Check, Liveness, Readiness и расширенная диагностика окружения.
 - Версия из файла `VERSION` используется в Gradle, Build Info, OpenAPI, диагностике и тегах Docker-образов.
 - Подготовлены Docker Compose, диагностическая страница Nginx, проверки состояния контейнеров, ротация журналов, CI/CD и интеграционное окружение AWS.
@@ -347,7 +347,7 @@ docker compose -f compose.aws.yml ps
 2. **Транзакции.** Использовать `TransactionManager.execute(session -> ...)` на уровне сервиса. Все репозитории одной бизнес-операции, включая репозитории разных модулей, получают общую `Session`. Создание пользователя и реферальной связи, принятие заявки и создание дружбы выполняются атомарно. Открытие сессии, commit и rollback выполняет Hibernate. Вложенные вызовы `execute` создают отдельные транзакции, поэтому связанные действия объединяются в одном вызове. DTO формировать внутри транзакции; успешный HTTP-ответ отправлять после её завершения.
 3. **Валидация.** Для JSON-запросов использовать `RequestValidator.readBody(ctx, Dto.class)` и аннотации Jakarta Validation. Проверки прав, существования объектов и бизнес-ограничений выполнять в сервисах.
 4. **Ошибки API.** Использовать общий `GlobalExceptionHandler` и исключения Javalin: `BadRequestResponse` (400), `UnauthorizedResponse` (401), `ForbiddenResponse` (403), `NotFoundResponse` (404), `ConflictResponse` (409), `UnsupportedMediaTypeResponse` (415). Известные нарушения ограничений БД обрабатывать после отката транзакции. Непредвиденные ошибки возвращаются как 500 с нейтральным описанием; детали остаются в серверном журнале. Пароли и другие секреты не включать в исключения и сообщения журнала.
-5. **Подключение модулей.** Реализовать `ApplicationModule`: перечислить JPA-сущности в `entities()`, зарегистрировать маршруты под `/api/` в `registerRoutes()` и описать их в `openApiPaths()` (HTTP-методы в нижнем регистре, неизменяемые описания). Добавить модуль в список в `ConnectHubApplication.start(ApplicationConfig settings)`.
+5. **Подключение модулей.** В классе своего модуля перечислить JPA-сущности в `entities()`, зарегистрировать маршруты под `/api/` в `registerRoutes()` и описать их в `openApiPaths()`. Использовать HTTP-методы в нижнем регистре и неизменяемые описания. Список модулей задаётся в `ConnectHubApplication.start(ApplicationConfig settings)`.
 6. **OpenAPI и права доступа.** Описание каждой операции включает HTTP-метод, параметры, запрос, ответы и ошибки. Текущий OpenAPI-контракт объединяет `paths`; схемы DTO описываются непосредственно в операциях. Для защищённых операций указывать обязательный заголовок `X-User-Id`. Проверять существование пользователя и его право на конкретное действие. Идентификация через заголовок предназначена для учебного прототипа; регистрация остаётся открытой.
 7. **Миграции.** Размещать SQL-файлы в `src/main/resources/db/migration/` с именами `V1__description.sql`, `V2__description.sql` и далее. Согласовывать номера, изменения схемы оформлять новыми миграциями. Ограничения целостности задавать в SQL. Тестовые миграции хранить в `src/test/resources/db/test-migration/`.
 8. **Логирование.** Использовать SLF4J и параметризованные сообщения (`LOG.info("Friendship accepted id={}", id)`). Успешные бизнес-операции журналировать после фиксации транзакции. Использовать INFO для значимых событий, DEBUG для локальной диагностики, WARN для отклонений и ERROR для непредвиденных сбоев. HTTP-логирование и обработка необработанных исключений выполняются общими компонентами. Пароли, токены, реферальные коды, тела запросов и персональные данные в сообщения не включать.

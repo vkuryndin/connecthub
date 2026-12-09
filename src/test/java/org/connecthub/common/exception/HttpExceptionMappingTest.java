@@ -3,7 +3,6 @@ package org.connecthub.common.exception;
 import io.javalin.Javalin;
 import io.javalin.http.NotFoundResponse;
 import io.javalin.json.JavalinJackson3;
-import org.connecthub.contract.ServiceFailure;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;

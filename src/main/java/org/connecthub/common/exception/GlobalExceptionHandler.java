@@ -4,7 +4,6 @@ import io.javalin.config.JavalinConfig;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
 import jakarta.validation.ConstraintViolationException;
-import org.connecthub.contract.ServiceFailure;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

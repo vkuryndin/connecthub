@@ -12,6 +12,9 @@ import org.connecthub.config.DatabaseConfig;
 import org.connecthub.config.ModuleConfig;
 import org.connecthub.config.OpenApiConfig;
 import org.connecthub.config.RequestValidator;
+import org.connecthub.friendship.FriendshipModule;
+import org.connecthub.referral.ReferralModule;
+import org.connecthub.user.UserModule;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,8 +44,7 @@ public final class ConnectHubApplication implements AutoCloseable {
     }
 
     public static ConnectHubApplication start(ApplicationConfig settings) {
-        // Register user, referral and friendship modules here as they are implemented.
-        return start(settings, List.of());
+        return start(settings, List.of(new UserModule(), new ReferralModule(), new FriendshipModule()));
     }
 
     public static ConnectHubApplication start(ApplicationConfig settings, List<ApplicationModule> modules) {
