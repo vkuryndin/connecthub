@@ -118,3 +118,906 @@ Accept: application/yaml
         client.assert(response.status === 200);
     });
 %}
+
+
+# ======================================================================
+# Задача №4. HTTP для регистрации и дружбы
+# ======================================================================
+# Выполняйте этот блок сверху вниз в IntelliJ HTTP Client после подключения
+# маршрутов тимлидом и реализации Accounts, Requests, Friendships.
+# Используйте только тестовую БД: создаются три пользователя и история заявок.
+# Первый запрос создаёт уникальные логины для каждого прогона. ID и код
+# сохраняются в client.global; перед новым прогоном начните с первого запроса.
+# ZZZZ9999 — неизвестный реферальный код из ТЗ; убедитесь, что он не занят.
+# UNKNOWN-TASK04 — несуществующий ID пользователя/заявки (формат ID: U... / R...).
+# Блок проверяет HTTP и наблюдаемое состояние через API. Транзакции, состояние
+# таблиц, список приглашённых и перезапуск проверяются при общей приёмке.
+
+### HTTP-04.01. Регистрация A без приглашения
+< {%
+    const suffix = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    for (const key of ["UserA", "UserB", "UserC", "CodeA", "CodeB", "RequestAccepted", "RequestRejected", "RequestNew"]) {
+        client.global.clear("task04" + key);
+    }
+    for (const role of ["A", "B", "C"]) {
+        const key = "task04Login" + role;
+        const value = "http04_" + suffix + "_" + role.toLowerCase();
+        client.global.set(key, value);
+        request.variables.set(key, value);
+    }
+%}
+POST {{baseUrl}}/api/users
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"login":"{{task04LoginA}}"}
+
+> {%
+    client.test("200 — Регистрация A без приглашения", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
+        client.assert(typeof response.body.referralCode === "string" && /^[A-Z0-9]{8}$/.test(response.body.referralCode));
+        client.assert(!Object.prototype.hasOwnProperty.call(response.body, "inviterId"));
+        client.assert(Object.keys(response.body).length === 2);
+        client.assert(/^[0-9a-f-]{36}$/i.test(response.headers.valueOf("X-Request-Id") || ""));
+        client.global.set("task04UserA", response.body.id);
+        client.global.set("task04CodeA", response.body.referralCode);
+    });
+%}
+
+### HTTP-04.02. Регистрация B по коду A
+POST {{baseUrl}}/api/users
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"login":"{{task04LoginB}}","referralCode":"{{task04CodeA}}"}
+
+> {%
+    client.test("200 — Регистрация B по коду A", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
+        client.assert(typeof response.body.referralCode === "string" && /^[A-Z0-9]{8}$/.test(response.body.referralCode));
+        client.assert(response.body.inviterId === client.global.get("task04UserA"));
+        client.assert(response.body.id !== client.global.get("task04UserA"));
+        client.assert(response.body.referralCode !== client.global.get("task04CodeA"));
+        client.assert(Object.keys(response.body).length === 3);
+        client.global.set("task04UserB", response.body.id);
+        client.global.set("task04CodeB", response.body.referralCode);
+    });
+%}
+
+### HTTP-04.03. Повторная регистрация A с собственным кодом
+POST {{baseUrl}}/api/users
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"login":"{{task04LoginA}}","referralCode":"{{task04CodeA}}"}
+
+> {%
+    client.test("409 — Повторная регистрация A с собственным кодом", function () {
+        client.assert(response.status === 409, "Expected HTTP 409");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 409);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.04. Неизвестный реферальный код при регистрации C
+POST {{baseUrl}}/api/users
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"login":"{{task04LoginC}}","referralCode":"ZZZZ9999"}
+
+> {%
+    client.test("400 — Неизвестный реферальный код при регистрации C", function () {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 400);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.05. Регистрация C с тем же логином после ошибки
+POST {{baseUrl}}/api/users
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"login":"{{task04LoginC}}"}
+
+> {%
+    client.test("200 — Регистрация C с тем же логином после ошибки", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
+        client.assert(typeof response.body.referralCode === "string" && /^[A-Z0-9]{8}$/.test(response.body.referralCode));
+        client.assert(!Object.prototype.hasOwnProperty.call(response.body, "inviterId"));
+        client.assert(Object.keys(response.body).length === 2);
+        client.assert(response.body.id !== client.global.get("task04UserA") && response.body.id !== client.global.get("task04UserB"));
+        client.assert(response.body.referralCode !== client.global.get("task04CodeA") && response.body.referralCode !== client.global.get("task04CodeB"));
+        client.global.set("task04UserC", response.body.id);
+    });
+%}
+
+### HTTP-04.06. Пустой логин
+POST {{baseUrl}}/api/users
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"login":""}
+
+> {%
+    client.test("400 — Пустой логин", function () {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 400);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.07. Некорректный формат реферального кода
+POST {{baseUrl}}/api/users
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"login":"{{task04LoginC}}_invalid","referralCode":"bad"}
+
+> {%
+    client.test("400 — Некорректный формат реферального кода", function () {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 400);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.08. Некорректный JSON регистрации
+POST {{baseUrl}}/api/users
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"login":
+
+> {%
+    client.test("400 — Некорректный JSON регистрации", function () {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 400);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.09. Неподдерживаемый Content-Type
+POST {{baseUrl}}/api/users
+Accept: application/json, application/problem+json
+Content-Type: text/plain
+
+{"login":"{{task04LoginC}}_media"}
+
+> {%
+    client.test("415 — Неподдерживаемый Content-Type", function () {
+        client.assert(response.status === 415, "Expected HTTP 415");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 415);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.10. После регистрации по приглашению у A нет друзей
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — После регистрации по приглашению у A нет друзей", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.11. После регистрации по приглашению у B нет друзей
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — После регистрации по приглашению у B нет друзей", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.12. Заявка самому себе
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"{{task04UserA}}"}
+
+> {%
+    client.test("400 — Заявка самому себе", function () {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 400);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.13. Заявка неизвестному пользователю
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"UNKNOWN-TASK04"}
+
+> {%
+    client.test("404 — Заявка неизвестному пользователю", function () {
+        client.assert(response.status === 404, "Expected HTTP 404");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 404);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.14. Отсутствует ID получателя
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{}
+
+> {%
+    client.test("400 — Отсутствует ID получателя", function () {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 400);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.15. Отправка заявки A → B
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"{{task04UserB}}"}
+
+> {%
+    client.test("200 — Отправка заявки A → B", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
+        client.assert(response.body.status === "pending");
+        client.assert(Object.keys(response.body).length === 2);
+        client.global.set("task04RequestAccepted", response.body.id);
+    });
+%}
+
+### HTTP-04.16. Повторная отправка возвращает ту же заявку
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"{{task04UserB}}"}
+
+> {%
+    client.test("200 — Повторная отправка возвращает ту же заявку", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
+        client.assert(response.body.status === "pending");
+        client.assert(Object.keys(response.body).length === 2);
+        client.assert(response.body.id === client.global.get("task04RequestAccepted"));
+    });
+%}
+
+### HTTP-04.17. Встречная заявка B → A
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"{{task04UserA}}"}
+
+> {%
+    client.test("409 — Встречная заявка B → A", function () {
+        client.assert(response.status === 409, "Expected HTTP 409");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 409);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.18. Входящие B — одна открытая заявка
+GET {{baseUrl}}/api/me/friend-requests/incoming
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Входящие B — одна открытая заявка", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 1);
+        client.assert(response.body[0].id === client.global.get("task04RequestAccepted"));
+        client.assert(response.body[0].senderId === client.global.get("task04UserA"));
+        client.assert(response.body[0].status === "pending");
+        client.assert(Object.keys(response.body[0]).length === 3);
+    });
+%}
+
+### HTTP-04.19. Входящие A пусты
+GET {{baseUrl}}/api/me/friend-requests/incoming
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Входящие A пусты", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.20. Открытая заявка не создаёт дружбу
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Открытая заявка не создаёт дружбу", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.21. Без X-User-Id — отправка заявки
+POST {{baseUrl}}/api/friend-requests
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"{{task04UserB}}"}
+
+> {%
+    client.test("401 — Без X-User-Id — отправка заявки", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.22. Неизвестный X-User-Id — отправка заявки
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: UNKNOWN-TASK04
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"{{task04UserB}}"}
+
+> {%
+    client.test("401 — Неизвестный X-User-Id — отправка заявки", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.23. Без X-User-Id — входящие заявки
+GET {{baseUrl}}/api/me/friend-requests/incoming
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Без X-User-Id — входящие заявки", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.24. Неизвестный X-User-Id — входящие заявки
+GET {{baseUrl}}/api/me/friend-requests/incoming
+X-User-Id: UNKNOWN-TASK04
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Неизвестный X-User-Id — входящие заявки", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.25. Без X-User-Id — принятие заявки
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/accept
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Без X-User-Id — принятие заявки", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.26. Неизвестный X-User-Id — принятие заявки
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/accept
+X-User-Id: UNKNOWN-TASK04
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Неизвестный X-User-Id — принятие заявки", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.27. Без X-User-Id — отклонение заявки
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/reject
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Без X-User-Id — отклонение заявки", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.28. Неизвестный X-User-Id — отклонение заявки
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/reject
+X-User-Id: UNKNOWN-TASK04
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Неизвестный X-User-Id — отклонение заявки", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.29. Без X-User-Id — список друзей
+GET {{baseUrl}}/api/me/friends
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Без X-User-Id — список друзей", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.30. Неизвестный X-User-Id — список друзей
+GET {{baseUrl}}/api/me/friends
+X-User-Id: UNKNOWN-TASK04
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Неизвестный X-User-Id — список друзей", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.31. Без X-User-Id — удаление друга
+DELETE {{baseUrl}}/api/me/friends/{{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Без X-User-Id — удаление друга", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.32. Неизвестный X-User-Id — удаление друга
+DELETE {{baseUrl}}/api/me/friends/{{task04UserB}}
+X-User-Id: UNKNOWN-TASK04
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("401 — Неизвестный X-User-Id — удаление друга", function () {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 401);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.33. C не может принять чужую заявку
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/accept
+X-User-Id: {{task04UserC}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("403 — C не может принять чужую заявку", function () {
+        client.assert(response.status === 403, "Expected HTTP 403");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 403);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.34. A не может отклонить собственную отправленную заявку
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/reject
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("403 — A не может отклонить собственную отправленную заявку", function () {
+        client.assert(response.status === 403, "Expected HTTP 403");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 403);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.35. Принятие несуществующей заявки
+POST {{baseUrl}}/api/friend-requests/UNKNOWN-TASK04/accept
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("404 — Принятие несуществующей заявки", function () {
+        client.assert(response.status === 404, "Expected HTTP 404");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 404);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.36. Отклонение несуществующей заявки
+POST {{baseUrl}}/api/friend-requests/UNKNOWN-TASK04/reject
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("404 — Отклонение несуществующей заявки", function () {
+        client.assert(response.status === 404, "Expected HTTP 404");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 404);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.37. B принимает заявку
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/accept
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — B принимает заявку", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "accepted");
+        client.assert(Object.keys(response.body).length === 1);
+    });
+%}
+
+### HTTP-04.38. Повторное принятие
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/accept
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Повторное принятие", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "accepted");
+        client.assert(Object.keys(response.body).length === 1);
+    });
+%}
+
+### HTTP-04.39. Нельзя отклонить принятую заявку
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/reject
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("409 — Нельзя отклонить принятую заявку", function () {
+        client.assert(response.status === 409, "Expected HTTP 409");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 409);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.40. Принятая заявка исчезла из входящих B
+GET {{baseUrl}}/api/me/friend-requests/incoming
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Принятая заявка исчезла из входящих B", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.41. У A ровно один друг B
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — У A ровно один друг B", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 1);
+        client.assert(response.body[0].id === client.global.get("task04UserB"));
+        client.assert(response.body[0].login === client.global.get("task04LoginB"));
+        client.assert(Object.keys(response.body[0]).length === 2);
+    });
+%}
+
+### HTTP-04.42. У B ровно один друг A
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — У B ровно один друг A", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 1);
+        client.assert(response.body[0].id === client.global.get("task04UserA"));
+        client.assert(response.body[0].login === client.global.get("task04LoginA"));
+        client.assert(Object.keys(response.body[0]).length === 2);
+    });
+%}
+
+### HTTP-04.43. Список друзей C не содержит чужих связей
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserC}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Список друзей C не содержит чужих связей", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.44. Заявка уже существующему другу
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"{{task04UserB}}"}
+
+> {%
+    client.test("409 — Заявка уже существующему другу", function () {
+        client.assert(response.status === 409, "Expected HTTP 409");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 409);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.45. B удаляет A из друзей
+DELETE {{baseUrl}}/api/me/friends/{{task04UserA}}
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("204 — B удаляет A из друзей", function () {
+        client.assert(response.status === 204, "Expected HTTP 204");
+        client.assert(response.body === null || response.body === undefined || response.body === "");
+    });
+%}
+
+### HTTP-04.46. Повторное удаление друга
+DELETE {{baseUrl}}/api/me/friends/{{task04UserA}}
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("204 — Повторное удаление друга", function () {
+        client.assert(response.status === 204, "Expected HTTP 204");
+        client.assert(response.body === null || response.body === undefined || response.body === "");
+    });
+%}
+
+### HTTP-04.47. Повторное принятие старой заявки после удаления
+POST {{baseUrl}}/api/friend-requests/{{task04RequestAccepted}}/accept
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Повторное принятие старой заявки после удаления", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "accepted");
+        client.assert(Object.keys(response.body).length === 1);
+    });
+%}
+
+### HTTP-04.48. Дружба не восстановилась у A
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Дружба не восстановилась у A", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.49. Дружба не восстановилась у B
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Дружба не восстановилась у B", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.50. Новая заявка после удаления дружбы
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"{{task04UserB}}"}
+
+> {%
+    client.test("200 — Новая заявка после удаления дружбы", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
+        client.assert(response.body.status === "pending");
+        client.assert(Object.keys(response.body).length === 2);
+        client.assert(response.body.id !== client.global.get("task04RequestAccepted"));
+        client.global.set("task04RequestRejected", response.body.id);
+    });
+%}
+
+### HTTP-04.51. B отклоняет новую заявку
+POST {{baseUrl}}/api/friend-requests/{{task04RequestRejected}}/reject
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — B отклоняет новую заявку", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "rejected");
+        client.assert(Object.keys(response.body).length === 1);
+    });
+%}
+
+### HTTP-04.52. Повторное отклонение
+POST {{baseUrl}}/api/friend-requests/{{task04RequestRejected}}/reject
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Повторное отклонение", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "rejected");
+        client.assert(Object.keys(response.body).length === 1);
+    });
+%}
+
+### HTTP-04.53. Нельзя принять отклонённую заявку
+POST {{baseUrl}}/api/friend-requests/{{task04RequestRejected}}/accept
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("409 — Нельзя принять отклонённую заявку", function () {
+        client.assert(response.status === 409, "Expected HTTP 409");
+        client.assert((response.headers.valueOf("Content-Type") || "").toLowerCase().startsWith("application/problem+json"));
+        client.assert(response.body.status === 409);
+        client.assert(typeof response.body.title === "string" && response.body.title.length > 0);
+        client.assert(typeof response.body.detail === "string" && response.body.detail.length > 0);
+    });
+%}
+
+### HTTP-04.54. Отклонённая заявка исчезла из входящих B
+GET {{baseUrl}}/api/me/friend-requests/incoming
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Отклонённая заявка исчезла из входящих B", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.55. После отклонения у A нет друзей
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — После отклонения у A нет друзей", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.56. После отклонения у B нет друзей
+GET {{baseUrl}}/api/me/friends
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — После отклонения у B нет друзей", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(Array.isArray(response.body) && response.body.length === 0);
+    });
+%}
+
+### HTTP-04.57. Новая заявка после отклонения
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Accept: application/json, application/problem+json
+Content-Type: application/json
+
+{"recipientId":"{{task04UserB}}"}
+
+> {%
+    client.test("200 — Новая заявка после отклонения", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
+        client.assert(response.body.status === "pending");
+        client.assert(Object.keys(response.body).length === 2);
+        client.assert(response.body.id !== client.global.get("task04RequestAccepted") && response.body.id !== client.global.get("task04RequestRejected"));
+        client.global.set("task04RequestNew", response.body.id);
+    });
+%}
+
+### HTTP-04.58. Закрытие новой заявки в конце прогона
+POST {{baseUrl}}/api/friend-requests/{{task04RequestNew}}/reject
+X-User-Id: {{task04UserB}}
+Accept: application/json, application/problem+json
+
+> {%
+    client.test("200 — Закрытие новой заявки в конце прогона", function () {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "rejected");
+        client.assert(Object.keys(response.body).length === 1);
+    });
+%}

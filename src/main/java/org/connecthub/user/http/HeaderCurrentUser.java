@@ -1,6 +1,7 @@
 package org.connecthub.user.http;
 
 import io.javalin.http.Context;
+import io.javalin.http.UnauthorizedResponse;
 import org.connecthub.user.UserLookup;
 
 import java.util.Objects;
@@ -15,6 +16,10 @@ public final class HeaderCurrentUser implements CurrentUser {
 
     @Override
     public String requireId(Context ctx) {
-        throw new UnsupportedOperationException("HeaderCurrentUser.requireId");
+        String userId = ctx.header("X-User-Id");
+        if (userId == null || userId.isBlank() || !users.exists(userId)) {
+            throw new UnauthorizedResponse("Передайте ID зарегистрированного пользователя в заголовке X-User-Id.");
+        }
+        return userId;
     }
 }

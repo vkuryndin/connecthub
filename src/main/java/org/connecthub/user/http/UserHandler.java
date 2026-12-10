@@ -1,8 +1,10 @@
 package org.connecthub.user.http;
 
 import io.javalin.http.Context;
+import org.connecthub.config.OpenApiConfig;
 import org.connecthub.config.RequestValidator;
 import org.connecthub.user.Accounts;
+import org.connecthub.user.dto.RegistrationRequest;
 
 import java.util.Map;
 import java.util.Objects;
@@ -18,11 +20,13 @@ public final class UserHandler {
 
     // POST /api/users
     public void register(Context ctx) {
-        throw new UnsupportedOperationException("UserHandler.register");
+        var request = validator.readBody(ctx, RegistrationRequest.class);
+        var result = accounts.register(request);
+        ctx.status(200).json(result);
     }
 
-    /** Верните описания OpenAPI для тех операций, которые готовы к подключению. */
+    /** Описание готовой операции из общего контракта API. */
     public static Map<String, Map<String, Object>> openApiPaths() {
-        return Map.of();
+        return OpenApiConfig.contractOperations(Map.of("/api/users", "post"));
     }
 }

@@ -1,8 +1,12 @@
 package org.connecthub.friendship.http;
 
+import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import org.connecthub.config.OpenApiConfig;
 import org.connecthub.config.RequestValidator;
 import org.connecthub.friendship.connection.Friendships;
+import org.connecthub.friendship.dto.FriendRequestInput;
+import org.connecthub.friendship.dto.RequestDecision;
 import org.connecthub.friendship.request.Requests;
 import org.connecthub.user.http.CurrentUser;
 
@@ -25,36 +29,62 @@ public final class FriendshipHandler {
 
     // POST /api/friend-requests
     public void send(Context ctx) {
-        throw new UnsupportedOperationException("FriendshipHandler.send");
+        String actorId = currentUser.requireId(ctx);
+        var request = validator.readBody(ctx, FriendRequestInput.class);
+        var result = requests.send(actorId, request);
+        ctx.status(200).json(result);
     }
 
     // GET /api/me/friend-requests/incoming
     public void incoming(Context ctx) {
-        throw new UnsupportedOperationException("FriendshipHandler.incoming");
+        String actorId = currentUser.requireId(ctx);
+        ctx.json(requests.incoming(actorId));
     }
 
     // POST /api/friend-requests/{requestId}/accept
     public void accept(Context ctx) {
-        throw new UnsupportedOperationException("FriendshipHandler.accept");
+        String actorId = currentUser.requireId(ctx);
+        friendships.accept(actorId, pathId(ctx, "requestId"));
+        ctx.json(new RequestDecision(RequestDecision.Status.ACCEPTED));
     }
 
     // POST /api/friend-requests/{requestId}/reject
     public void reject(Context ctx) {
-        throw new UnsupportedOperationException("FriendshipHandler.reject");
+        String actorId = currentUser.requireId(ctx);
+        friendships.reject(actorId, pathId(ctx, "requestId"));
+        ctx.json(new RequestDecision(RequestDecision.Status.REJECTED));
     }
 
     // GET /api/me/friends
     public void friends(Context ctx) {
-        throw new UnsupportedOperationException("FriendshipHandler.friends");
+        String actorId = currentUser.requireId(ctx);
+        ctx.json(friendships.friends(actorId));
     }
 
     // DELETE /api/me/friends/{friendId}
     public void remove(Context ctx) {
-        throw new UnsupportedOperationException("FriendshipHandler.remove");
+        String actorId = currentUser.requireId(ctx);
+        friendships.remove(actorId, pathId(ctx, "friendId"));
+        ctx.status(204);
     }
 
-    /** Верните описания OpenAPI для тех операций, которые готовы к подключению. */
+    // Контракт задаёт строковый ID без ограничения на его формат, кроме непустого значения.
+    private static String pathId(Context ctx, String name) {
+        String id = ctx.pathParam(name);
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("Укажите корректный ID.");
+        }
+        return id;
+    }
+
+    /** Описания готовых операций из общего контракта API. */
     public static Map<String, Map<String, Object>> openApiPaths() {
-        return Map.of();
+        return OpenApiConfig.contractOperations(Map.of(
+                "/api/friend-requests", "post",
+                "/api/me/friend-requests/incoming", "get",
+                "/api/friend-requests/{requestId}/accept", "post",
+                "/api/friend-requests/{requestId}/reject", "post",
+                "/api/me/friends", "get",
+                "/api/me/friends/{friendId}", "delete"));
     }
 }
