@@ -116,4 +116,27 @@ class AccountServiceIntegrationTest {
             assertFalse(loginExists);
         }
     }
+
+    @Test
+    void retriesWhenGeneratedReferralCodeAlreadyExists() throws Exception {
+        try (var database = TestDatabase.open();
+             var config = new DatabaseConfig(database.settings(), List.of(UserEntity.class))) {
+            var repository = new UserRepository();
+            var codes = List.of("DEMO0001", "DEMO0099").iterator();
+            var accounts = new AccountService(config.transactions(), repository, codes::next);
+
+            var registered = accounts.register(
+                    new RegistrationRequest("retry_alice", "DEMO0001"));
+
+            assertEquals("DEMO0099", registered.referralCode());
+            assertEquals("U1", registered.inviterId());
+            assertFalse(codes.hasNext());
+
+            var saved = config.transactions().execute(session ->
+                    repository.findByReferralCode(session, "DEMO0099").orElseThrow());
+
+            assertEquals(registered.id(), saved.getId());
+            assertEquals("U1", saved.getInviterId());
+        }
+    }
 }

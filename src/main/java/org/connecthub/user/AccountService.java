@@ -11,6 +11,8 @@ import java.security.SecureRandom;
 import org.connecthub.common.exception.ServiceFailure;
 import org.hibernate.exception.ConstraintViolationException;
 
+import java.util.function.Supplier;
+
 public final class AccountService implements Accounts {
     private static final String CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private static final int CODE_LENGTH = 8;
@@ -18,10 +20,17 @@ public final class AccountService implements Accounts {
 
     private final TransactionManager transactions;
     private final UserRepository repository;
+    private final Supplier<String> referralCodes;
 
     public AccountService(TransactionManager transactions, UserRepository repository) {
+        this(transactions, repository, AccountService::generateReferralCode);
+    }
+
+    AccountService(TransactionManager transactions, UserRepository repository,
+                   Supplier<String> referralCodes) {
         this.transactions = Objects.requireNonNull(transactions);
         this.repository = Objects.requireNonNull(repository);
+        this.referralCodes = Objects.requireNonNull(referralCodes);
     }
 
     @Override
@@ -43,7 +52,7 @@ public final class AccountService implements Accounts {
                     }
 
                     var user = repository.insert(
-                            session, request.login(), generateReferralCode(), inviterId);
+                            session, request.login(), referralCodes.get(), inviterId);
                     return new RegisteredUser(
                             user.getId(), user.getReferralCode(), user.getInviterId());
                 });
