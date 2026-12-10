@@ -20,8 +20,10 @@ public final class UserHandler {
 
     // POST /api/users
     public void register(Context ctx) {
+        // Регистрация открыта: наличие X-User-Id не требуется.
         var request = validator.readBody(ctx, RegistrationRequest.class);
         var result = accounts.register(request);
+        // Успешный ответ формируется после завершения сервисной операции.
         ctx.status(200).json(result);
     }
 

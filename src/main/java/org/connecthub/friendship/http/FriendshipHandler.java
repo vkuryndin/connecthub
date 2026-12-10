@@ -13,6 +13,7 @@ import org.connecthub.user.http.CurrentUser;
 import java.util.Map;
 import java.util.Objects;
 
+/** HTTP-адаптер: идентификация и валидация запроса, бизнес-правила остаются в сервисах. */
 public final class FriendshipHandler {
     private final Requests requests;
     private final Friendships friendships;
@@ -30,6 +31,7 @@ public final class FriendshipHandler {
     // POST /api/friend-requests
     public void send(Context ctx) {
         String actorId = currentUser.requireId(ctx);
+        // Отправитель определяется заголовком, а не данными из тела запроса.
         var request = validator.readBody(ctx, FriendRequestInput.class);
         var result = requests.send(actorId, request);
         ctx.status(200).json(result);
@@ -44,6 +46,7 @@ public final class FriendshipHandler {
     // POST /api/friend-requests/{requestId}/accept
     public void accept(Context ctx) {
         String actorId = currentUser.requireId(ctx);
+        // Сервис проверяет получателя, состояние заявки и повторное решение.
         friendships.accept(actorId, pathId(ctx, "requestId"));
         ctx.json(new RequestDecision(RequestDecision.Status.ACCEPTED));
     }
@@ -64,6 +67,7 @@ public final class FriendshipHandler {
     // DELETE /api/me/friends/{friendId}
     public void remove(Context ctx) {
         String actorId = currentUser.requireId(ctx);
+        // Удаление и его повтор используют один сервисный контракт; успешный ответ не содержит тела.
         friendships.remove(actorId, pathId(ctx, "friendId"));
         ctx.status(204);
     }

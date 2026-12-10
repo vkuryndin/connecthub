@@ -47,6 +47,7 @@ public final class OpenApiConfig {
         return Map.copyOf(result);
     }
 
+    // Вложенные карты и списки тоже копируются, чтобы модуль не мог изменить общий контракт.
     private static Object immutableValue(Object value) {
         if (value instanceof Map<?, ?> map) {
             Map<Object, Object> copy = new LinkedHashMap<>();
@@ -76,7 +77,7 @@ public final class OpenApiConfig {
     }
 
     public static void register(JavalinConfig config, BuildInfo build, Map<String, Map<String, Object>> paths) {
-        // Both formats use the same startup snapshot of the module contract.
+        // JSON и YAML формируются из одного снимка описаний подключённых модулей при запуске.
         var specification = specification(build, paths);
         byte[] json = new JsonMapper().writeValueAsBytes(specification);
         byte[] yaml = new YAMLMapper().writeValueAsString(specification).getBytes(StandardCharsets.UTF_8);

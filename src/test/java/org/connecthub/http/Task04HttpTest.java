@@ -104,6 +104,7 @@ class Task04HttpTest {
             config.routes.get("/api/me/friends", friendship::friends);
             config.routes.delete("/api/me/friends/{friendId}", friendship::remove);
         });
+        // ОС выделяет свободный порт, чтобы тест не зависел от запущенного приложения.
         server.start(0);
     }
 
@@ -115,6 +116,7 @@ class Task04HttpTest {
 
     @BeforeEach
     void resetServices() {
+        // Каждый сценарий независим от вызовов и настроек заглушек в предыдущих тестах.
         reset(ACCOUNTS, USERS, REQUESTS, FRIENDSHIPS);
         when(USERS.exists("U2")).thenReturn(true);
     }
@@ -218,6 +220,7 @@ class Task04HttpTest {
 
     @Test
     void removesFriendAndReturnsNoContentOnRepeat() throws Exception {
+        // Здесь проверяем HTTP-ответ и повторное делегирование; состояние БД проверяет сервисный тест.
         for (int i = 0; i < 2; i++) {
             var response = call(Route.REMOVE, "U2");
             assertEquals(204, response.statusCode());
@@ -323,6 +326,7 @@ class Task04HttpTest {
 
     @Test
     void publishesExactlySevenOperationsIdenticalToTargetContract() throws Exception {
+        // Проверяем опубликованные описания, а не только наличие маршрутов в целевом YAML.
         Map<String, Object> contract = new YAMLMapper().readValue(get("/v3/api-docs/contract.yaml").body(), new TypeReference<>() {});
         Map<String, Object> json = new JsonMapper().readValue(get("/v3/api-docs").body(), new TypeReference<>() {});
         Map<String, Object> yaml = new YAMLMapper().readValue(get("/v3/api-docs.yaml").body(), new TypeReference<>() {});

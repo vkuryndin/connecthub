@@ -16,10 +16,12 @@ public final class HeaderCurrentUser implements CurrentUser {
 
     @Override
     public String requireId(Context ctx) {
+        // Заголовок имитирует личность пользователя в учебном прототипе, но не аутентифицирует его.
         String userId = ctx.header("X-User-Id");
         if (userId == null || userId.isBlank() || !users.exists(userId)) {
             throw new UnauthorizedResponse("Передайте ID зарегистрированного пользователя в заголовке X-User-Id.");
         }
+        // Права на конкретную заявку или дружескую связь проверяет бизнес-сервис.
         return userId;
     }
 }
