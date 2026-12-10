@@ -13,7 +13,11 @@ import org.hibernate.exception.ConstraintViolationException;
 
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 public final class AccountService implements Accounts {
+    private static final Logger LOG = LoggerFactory.getLogger(AccountService.class);
     private static final String CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private static final int CODE_LENGTH = 8;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -37,7 +41,7 @@ public final class AccountService implements Accounts {
     public RegisteredUser register(RegistrationRequest request) {
         for (int attempt = 0; attempt < 5; attempt++) {
             try {
-                return transactions.execute(session -> {
+                RegisteredUser registered = transactions.execute(session -> {
                     if (repository.existsByLogin(session, request.login())) {
                         throw new ServiceFailure(
                                 ServiceFailure.Reason.CONFLICT, "Login is already registered");
@@ -56,6 +60,10 @@ public final class AccountService implements Accounts {
                     return new RegisteredUser(
                             user.getId(), user.getReferralCode(), user.getInviterId());
                 });
+
+                LOG.info("User registered id={}", registered.id());
+                return registered;
+
             } catch (ConstraintViolationException failure) {
                 String constraint = failure.getConstraintName();
                 if ("users_login_key".equals(constraint)) {
