@@ -7,7 +7,7 @@ import java.util.Optional;
 /** Репозиторий выполняет запросы в сессии Hibernate, которую передал сервис. */
 public final class UserRepository {
     public boolean existsById(Session session, String userId) {
-        throw new UnsupportedOperationException("UserRepository.existsById");
+        return session.find(UserEntity.class, userId) != null;
     }
 
     public Optional<UserEntity> findByReferralCode(Session session, String referralCode) {

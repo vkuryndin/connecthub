@@ -23,6 +23,10 @@ public final class AccountService implements Accounts {
 
     @Override
     public boolean exists(String userId) {
-        throw new UnsupportedOperationException("Accounts.exists");
+        if (userId == null || userId.isBlank()) {
+            return false;
+        }
+
+        return transactions.execute(session -> repository.existsById(session, userId));
     }
 }
