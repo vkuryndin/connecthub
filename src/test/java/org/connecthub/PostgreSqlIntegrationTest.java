@@ -6,6 +6,8 @@ import org.connecthub.common.logging.HttpRequestLogging;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.BuildInfo;
 import org.connecthub.config.RequestValidator;
+import org.connecthub.friendship.FriendshipModule;
+import org.connecthub.user.UserModule;
 import org.hibernate.Session;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
@@ -34,7 +36,8 @@ class PostgreSqlIntegrationTest {
     @BeforeAll
     static void start() throws Exception {
         database = TestDatabase.open();
-        app = ConnectHubApplication.start(database.settings(), List.of(new ProbeModule()));
+        app = ConnectHubApplication.start(database.settings(),
+                List.of(new ProbeModule(), new UserModule(), new FriendshipModule()));
     }
 
     @AfterAll
@@ -61,6 +64,29 @@ class PostgreSqlIntegrationTest {
             return r.getObject(1);
         }
     }
+
+    @Test
+    void acceptsFriendRequestThroughRegisteredRoute() throws Exception {
+        String path = "/api/friend-requests/{requestId}/accept";
+        assertTrue(getJson("/v3/api-docs").getJSONObject("paths").getJSONObject(path).has("post"));
+
+        assertNotNull(query("""
+                INSERT INTO friend_requests (id, sender_id, recipient_id, status)
+                VALUES ('accept-test', 'U2', 'U3', 'pending') RETURNING id
+                """));
+        var uri = URI.create("http://127.0.0.1:" + app.port() + path.replace("{requestId}", "accept-test"));
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(15))
+                .header("X-User-Id", "U3").POST(HttpRequest.BodyPublishers.noBody()).build();
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode(), response.body());
+            assertEquals("accepted", new JSONObject(response.body()).getString("status"));
+        }
+        assertEquals("accepted", query("SELECT status FROM friend_requests WHERE id = 'accept-test'"));
+        assertEquals(1L, query("SELECT count(*) FROM friendships WHERE user_low_id = 'U2' AND user_high_id = 'U3'"));
+    }
+
     @Test
     void exposesConsistentBuildAndApiVersion() throws Exception {
         String version = BuildInfo.load().version();
