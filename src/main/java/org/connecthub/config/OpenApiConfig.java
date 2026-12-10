@@ -9,9 +9,12 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.util.Objects;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public final class OpenApiConfig {
     private static final byte[] CONTRACT = readContract();
@@ -27,6 +30,35 @@ public final class OpenApiConfig {
     }
 
     private OpenApiConfig() { }
+
+    /** Выбирает только готовые операции из целевого контракта, не дублируя их описания в Java. */
+    public static Map<String, Map<String, Object>> contractOperations(Map<String, String> operations) {
+        Map<String, Map<String, Object>> result = new LinkedHashMap<>();
+        if (!(CONTRACT_DOCUMENT.get("paths") instanceof Map<?, ?> paths)) {
+            throw new IllegalStateException("Missing API contract paths");
+        }
+        operations.forEach((path, method) -> {
+            if (!(paths.get(path) instanceof Map<?, ?> methods)
+                    || !(methods.get(method) instanceof Map<?, ?> operation)) {
+                throw new IllegalArgumentException("Unknown API contract operation: " + method + " " + path);
+            }
+            result.put(path, Map.of(method, immutableValue(operation)));
+        });
+        return Map.copyOf(result);
+    }
+
+    // Вложенные карты и списки тоже копируются, чтобы модуль не мог изменить общий контракт.
+    private static Object immutableValue(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<Object, Object> copy = new LinkedHashMap<>();
+            map.forEach((key, item) -> copy.put(key, immutableValue(item)));
+            return Collections.unmodifiableMap(copy);
+        }
+        if (value instanceof List<?> list) {
+            return list.stream().map(OpenApiConfig::immutableValue).toList();
+        }
+        return value;
+    }
 
     public static Map<String, Object> specification(BuildInfo build) {
         return specification(build, Map.of());
@@ -45,7 +77,7 @@ public final class OpenApiConfig {
     }
 
     public static void register(JavalinConfig config, BuildInfo build, Map<String, Map<String, Object>> paths) {
-        // Both formats use the same startup snapshot of the module contract.
+        // JSON и YAML формируются из одного снимка описаний подключённых модулей при запуске.
         var specification = specification(build, paths);
         byte[] json = new JsonMapper().writeValueAsBytes(specification);
         byte[] yaml = new YAMLMapper().writeValueAsString(specification).getBytes(StandardCharsets.UTF_8);
