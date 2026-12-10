@@ -3,6 +3,7 @@ package org.connecthub.friendship.connection;
 import org.connecthub.common.TransactionManager;
 import org.connecthub.common.exception.ServiceFailure;
 import org.connecthub.friendship.connection.persistence.FriendshipRepository;
+import org.connecthub.friendship.request.persistence.FriendRequestEntity;
 import org.connecthub.user.dto.UserSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,26 +35,28 @@ public final class FriendshipService implements Friendships {
     @Override
     public void accept(String actorId, String requestId) {
         boolean accepted = transactions.execute(session -> {
-            var request = repository.findRequestForDecision(session, requestId)
+            FriendRequestEntity friendRequest = repository.findRequestForDecision(session, requestId)
                     .orElseThrow(() -> new ServiceFailure(NOT_FOUND, "Заявка не найдена."));
 
-            if (!actorId.equals(request.getRecipientId())) {
+            if (!actorId.equals(friendRequest.getRecipientId())) {
                 throw new ServiceFailure(FORBIDDEN, "Эта заявка адресована другому пользователю.");
             }
-            if (ACCEPTED.value().equals(request.getStatus())) {
+
+            // П. 3.3. ТЗ: Повторное принятие уже принятой заявки возвращает 200, но не создаёт вторую дружескую связь.
+            if (ACCEPTED.value().equals(friendRequest.getStatus())) {
                 return false;
             }
-            if (!PENDING.value().equals(request.getStatus())) {
+            if (!PENDING.value().equals(friendRequest.getStatus())) {
                 throw new ServiceFailure(CONFLICT, "Принять можно только открытую заявку.");
             }
 
-            String senderId = request.getSenderId();
-            String recipientId = request.getRecipientId();
+            String senderId = friendRequest.getSenderId();
+            String recipientId = friendRequest.getRecipientId();
             boolean senderFirst = senderId.compareTo(recipientId) < 0;
             repository.insert(session,
                     senderFirst ? senderId : recipientId,
                     senderFirst ? recipientId : senderId);
-            request.setStatus(ACCEPTED.value());
+            friendRequest.setStatus(ACCEPTED.value());
             return true;
         });
 
