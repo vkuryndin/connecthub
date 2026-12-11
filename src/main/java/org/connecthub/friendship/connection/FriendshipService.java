@@ -16,6 +16,7 @@ import static org.connecthub.common.exception.ServiceFailure.Reason.FORBIDDEN;
 import static org.connecthub.common.exception.ServiceFailure.Reason.NOT_FOUND;
 import static org.connecthub.friendship.request.FriendRequestStatus.ACCEPTED;
 import static org.connecthub.friendship.request.FriendRequestStatus.PENDING;
+import static org.connecthub.friendship.request.FriendRequestStatus.REJECTED;
 
 public final class FriendshipService implements Friendships {
     private static final Logger LOG = LoggerFactory.getLogger(FriendshipService.class);
@@ -65,9 +66,35 @@ public final class FriendshipService implements Friendships {
         }
     }
 
+    /**
+     * Отклоняет открытую заявку от имени её получателя.
+     * Повторное отклонение завершается успешно и не меняет данные.
+     */
     @Override
     public void reject(String actorId, String requestId) {
-        throw new UnsupportedOperationException("Friendships.reject");
+        boolean rejected = transactions.execute(session -> {
+            FriendRequestEntity friendRequest = repository.findRequestForDecision(session, requestId)
+                    .orElseThrow(() -> new ServiceFailure(NOT_FOUND, "Заявка не найдена."));
+
+            if (!actorId.equals(friendRequest.getRecipientId())) {
+                throw new ServiceFailure(FORBIDDEN, "Эта заявка адресована другому пользователю.");
+            }
+
+            // По п. 3.4 ТЗ повторное отклонение возвращает 200. Статус уже сохранён.
+            if (REJECTED.value().equals(friendRequest.getStatus())) {
+                return false;
+            }
+            if (!PENDING.value().equals(friendRequest.getStatus())) {
+                throw new ServiceFailure(CONFLICT, "Отклонить можно только открытую заявку.");
+            }
+
+            friendRequest.setStatus(REJECTED.value());
+            return true;
+        });
+
+        if (rejected) {
+            LOG.info("Friend request rejected id={}", requestId);
+        }
     }
 
     @Override
