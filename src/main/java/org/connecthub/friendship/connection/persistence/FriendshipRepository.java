@@ -26,8 +26,23 @@ public final class FriendshipRepository {
         session.persist(new FriendshipEntity(new FriendshipEntity.Key(userLowId, userHighId)));
     }
 
+    /**
+     * Возвращает идентификаторы и логины друзей пользователя.
+     * Учитывает обе стороны записи о дружбе.
+     */
     public List<UserSummary> friends(Session session, String userId) {
-        throw new UnsupportedOperationException("FriendshipRepository.friends");
+        return session.createSelectionQuery("""
+                select new org.connecthub.user.dto.UserSummary(u.id, u.login)
+                from FriendshipEntity f
+                join UserEntity u on u.id = case
+                    when f.id.userLowId = :userId then f.id.userHighId
+                    else f.id.userLowId
+                end
+                where f.id.userLowId = :userId or f.id.userHighId = :userId
+                order by u.id
+                """, UserSummary.class)
+                .setParameter("userId", userId)
+                .getResultList();
     }
 
     public void remove(Session session, String userLowId, String userHighId) {
