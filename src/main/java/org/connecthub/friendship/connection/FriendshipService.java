@@ -97,13 +97,29 @@ public final class FriendshipService implements Friendships {
         }
     }
 
+    /**
+     * Возвращает список действующих друзей пользователя.
+     */
     @Override
     public List<UserSummary> friends(String actorId) {
-        throw new UnsupportedOperationException("Friendships.friends");
+        return transactions.execute(session -> repository.friends(session, actorId));
     }
 
+    /**
+     * Удаляет дружбу от имени одного из её участников.
+     * Повторное удаление завершается успешно.
+     */
     @Override
     public void remove(String actorId, String friendId) {
-        throw new UnsupportedOperationException("Friendships.remove");
+        boolean actorFirst = actorId.compareTo(friendId) < 0;
+        String userLowId = actorFirst ? actorId : friendId;
+        String userHighId = actorFirst ? friendId : actorId;
+
+        boolean removed = transactions.execute(
+                session -> repository.remove(session, userLowId, userHighId));
+
+        if (removed) {
+            LOG.info("Friendship removed");
+        }
     }
 }

@@ -45,7 +45,18 @@ public final class FriendshipRepository {
                 .getResultList();
     }
 
-    public void remove(Session session, String userLowId, String userHighId) {
-        throw new UnsupportedOperationException("FriendshipRepository.remove");
+    /**
+     * Удаляет запись дружбы по упорядоченной паре идентификаторов.
+     *
+     * @return true, если запись существовала и была удалена
+     */
+    public boolean remove(Session session, String userLowId, String userHighId) {
+        return session.createMutationQuery("""
+                delete from FriendshipEntity
+                where id.userLowId = :userLowId and id.userHighId = :userHighId
+                """)
+                .setParameter("userLowId", userLowId)
+                .setParameter("userHighId", userHighId)
+                .executeUpdate() > 0;
     }
 }
