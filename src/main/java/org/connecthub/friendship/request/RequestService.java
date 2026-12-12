@@ -32,14 +32,9 @@ public final class RequestService implements Requests {
         }
 
         SendResult result = transactions.execute(session -> {
-            if (!repository.recipientExists(session, recipientId)) {
+            if (!repository.lockParticipants(session, actorId, recipientId)) {
                 throw new ServiceFailure(ServiceFailure.Reason.NOT_FOUND,
                         "Пользователь с указанным ID не найден.");
-            }
-
-            if (repository.areFriends(session, actorId, recipientId)) {
-                throw new ServiceFailure(ServiceFailure.Reason.CONFLICT,
-                        "Пользователи уже являются друзьями.");
             }
 
             var existing = repository.findPendingBetween(session, actorId, recipientId);
@@ -51,6 +46,12 @@ public final class RequestService implements Requests {
 
                 throw new ServiceFailure(ServiceFailure.Reason.CONFLICT,
                         "Встречная заявка уже ожидает решения.");
+            }
+
+            // Если заявку успели принять, дружба уже видна при следующем чтении.
+            if (repository.areFriends(session, actorId, recipientId)) {
+                throw new ServiceFailure(ServiceFailure.Reason.CONFLICT,
+                        "Пользователи уже являются друзьями.");
             }
 
             var created = repository.insertPending(session, actorId, recipientId);

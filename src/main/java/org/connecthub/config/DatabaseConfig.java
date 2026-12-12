@@ -20,6 +20,8 @@ public final class DatabaseConfig implements AutoCloseable {
         pool.setJdbcUrl(config.databaseUrl());
         pool.setUsername(config.databaseUsername());
         pool.setPassword(config.databasePassword());
+        // В деталях ошибок PostgreSQL могут быть логин и реферальный код. Для обработки конфликта хватает имени ограничения.
+        pool.addDataSourceProperty("logServerErrorDetail", "false");
         pool.setPoolName("connecthub");
         pool.setMaximumPoolSize(10);
         pool.setMinimumIdle(1);

@@ -16,6 +16,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -70,6 +73,48 @@ class RequestServiceIntegrationTest {
         assertEquals(List.of(new StoredRequest(sent.id(), "U2", "U3", "pending")),
                 storedRequests());
         assertEquals(0L, friendshipCount());
+    }
+
+    @Test
+    void simultaneousRetriesReturnTheSamePendingId() throws Exception {
+        var responses = sendTogether("U2", "U3");
+        var saved = storedRequests();
+        assertEquals(1, saved.size());
+        assertEquals(List.of(saved.get(0).id(), saved.get(0).id()), responses);
+    }
+
+    @Test
+    void simultaneousOppositeRequestsCreateOnePendingAndOneConflict() throws Exception {
+        var responses = sendTogether("U3", "U2");
+        var saved = storedRequests();
+        assertEquals(1, saved.size());
+        var pending = saved.get(0);
+        assertEquals("pending", pending.status());
+        var expected = pending.senderId().equals("U2")
+                ? List.of(pending.id(), "CONFLICT")
+                : List.of("CONFLICT", pending.id());
+        assertEquals(expected, responses);
+    }
+
+    private List<String> sendTogether(String secondSender, String secondRecipient) throws Exception {
+        var start = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> sendAfterBarrier(start, "U2", "U3"));
+            var second = pool.submit(() -> sendAfterBarrier(start, secondSender, secondRecipient));
+            return List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private String sendAfterBarrier(CyclicBarrier start, String sender, String recipient) throws Exception {
+        start.await(5, TimeUnit.SECONDS);
+        try {
+            return requests.send(sender, new FriendRequestInput(recipient)).id();
+        } catch (ServiceFailure failure) {
+            return failure.reason().name();
+        }
     }
 
     @Test
