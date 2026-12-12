@@ -64,7 +64,8 @@ paths:
       operationId: registerUser
       summary: Зарегистрировать пользователя
       description: |-
-        Передайте уникальный логин. Для регистрации без приглашения можно опустить поле `referralCode`
+        Передайте уникальный логин длиной от 1 до 255 символов с хотя бы одним непробельным символом.
+        Для регистрации без приглашения можно опустить поле `referralCode`
         или передать `null`. При регистрации по приглашению передайте код строкой.
         Личный код и ID нового пользователя берите из ответа сервера. В ответе без приглашения поле `inviterId` отсутствует.
         Ввод кода вручную и получение кода из ссылки обрабатываются одинаково. Для ссылки
@@ -146,7 +147,7 @@ paths:
                     status: 400
                     detail: Проверьте логин и формат реферального кода.
                 invalidLogin:
-                  summary: Пустой логин
+                  summary: Пустой логин или одни пробелы
                   value:
                     type: about:blank
                     title: Bad Request
@@ -154,7 +155,17 @@ paths:
                     detail: Request validation failed
                     errors:
                       - field: login
-                        message: must not be empty
+                        message: Логин не может быть пустым или состоять только из пробелов.
+                loginTooLong:
+                  summary: Слишком длинный логин
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: Request validation failed
+                    errors:
+                      - field: login
+                        message: Максимальная длина логина — 255 символов.
                 unknownReferral:
                   summary: Неизвестный реферальный код
                   value:
@@ -779,7 +790,9 @@ components:
     Login:
       type: string
       minLength: 1
-      description: Логин пользователя. При регистрации должен быть уникальным.
+      maxLength: 255
+      pattern: '\S'
+      description: Уникальный логин с хотя бы одним непробельным символом.
       example: user1
     ReferralCode:
       type: string

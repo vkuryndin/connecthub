@@ -53,7 +53,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** HTTP-контракт задачи № 4 с настоящим Javalin и подменой бизнес-сервисов. */
+/** HTTP-контракт регистрации и дружбы с настоящим Javalin и подменой бизнес-сервисов. */
 class Task04HttpTest {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private static final Accounts ACCOUNTS = mock(Accounts.class);
@@ -131,6 +131,31 @@ class Task04HttpTest {
         verify(ACCOUNTS).register(input);
         verifyNoMoreInteractions(ACCOUNTS);
         verifyNoInteractions(USERS, REQUESTS, FRIENDSHIPS);
+    }
+
+    @Test
+    void acceptsLoginWith255UnicodeCharacters() throws Exception {
+        String login = "я".repeat(254) + "🚀";
+        var input = new RegistrationRequest(login, null);
+        when(ACCOUNTS.register(input)).thenReturn(new RegisteredUser("U6", "DEMO0006", null));
+        String body = new JSONObject().put("login", login).toString();
+        assertObject(call(Route.REGISTER, null, body, "application/json"),
+                "{\"id\":\"U6\",\"referralCode\":\"DEMO0006\"}");
+        verify(ACCOUNTS).register(input);
+    }
+
+    @ParameterizedTest(name = "Недопустимый логин, случай {index}")
+    @MethodSource("invalidLogins")
+    void rejectsBlankOrOverlongLoginBeforeRegistration(String login) throws Exception {
+        var body = new JSONObject().put("login", login).put("referralCode", "DEMO0001");
+        var error = assertProblem(call(Route.REGISTER, null, body.toString(), "application/json"),
+                400, "Bad Request");
+        assertEquals("login", error.getJSONArray("errors").getJSONObject(0).getString("field"));
+        verifyNoInteractions(ACCOUNTS);
+    }
+
+    private static Stream<String> invalidLogins() {
+        return Stream.of("   ", "\t\n", "\u00a0", "a".repeat(256), "a".repeat(4096));
     }
 
     @Test
