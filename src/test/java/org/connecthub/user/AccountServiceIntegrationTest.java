@@ -1,27 +1,27 @@
 package org.connecthub.user;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.connecthub.TestDatabase;
+import org.connecthub.common.exception.ServiceFailure;
 import org.connecthub.config.DatabaseConfig;
-import org.connecthub.user.AccountService;
+import org.connecthub.user.dto.RegisteredUser;
+import org.connecthub.user.dto.RegistrationRequest;
 import org.connecthub.user.persistence.UserEntity;
 import org.connecthub.user.persistence.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import org.connecthub.user.dto.RegistrationRequest;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
-
-import org.connecthub.common.exception.ServiceFailure;
-
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
 class AccountServiceIntegrationTest {
@@ -125,8 +125,25 @@ class AccountServiceIntegrationTest {
             var codes = List.of("DEMO0001", "DEMO0099").iterator();
             var accounts = new AccountService(config.transactions(), repository, codes::next);
 
-            var registered = accounts.register(
-                    new RegistrationRequest("retry_alice", "DEMO0001"));
+            var logger = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+            var events = new ListAppender<ILoggingEvent>();
+            events.start();
+            logger.addAppender(events);
+            RegisteredUser registered;
+            try {
+                registered = accounts.register(new RegistrationRequest("retry_alice", "DEMO0001"));
+                // Воспроизводим конфликт в БД, если второй запрос прошёл предварительную проверку логина.
+                assertThrows(org.hibernate.exception.ConstraintViolationException.class, () ->
+                        config.transactions().execute(session ->
+                                repository.insert(session, "retry_alice", "DEMO0098", null)));
+            } finally {
+                logger.detachAppender(events);
+                events.stop();
+            }
+            for (var event : events.list) {
+                assertFalse(event.getFormattedMessage().contains("DEMO0001"));
+                assertFalse(event.getFormattedMessage().contains("retry_alice"));
+            }
 
             assertEquals("DEMO0099", registered.referralCode());
             assertEquals("U1", registered.inviterId());
