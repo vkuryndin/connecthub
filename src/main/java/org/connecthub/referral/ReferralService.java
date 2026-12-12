@@ -1,6 +1,7 @@
 package org.connecthub.referral;
 
 import org.connecthub.common.TransactionManager;
+import org.connecthub.common.exception.ServiceFailure;
 import org.connecthub.referral.dto.InvitedUsers;
 import org.connecthub.referral.dto.ReferralCode;
 import org.connecthub.referral.persistence.ReferralRepository;
@@ -16,13 +17,28 @@ public final class ReferralService implements Referrals {
         this.repository = Objects.requireNonNull(repository);
     }
 
+    /**
+     * Сервис получения реферального кода и списка приглашенных пользователей.
+     *
+     * Выполняет каждую операцию в отдельной транзакции.
+     * Использует ранее сохраненные реферальные данные,
+     * не генерирует новые коды и не изменяет связи пользователей.
+     */
     @Override
     public ReferralCode referralCode(String actorId) {
-        throw new UnsupportedOperationException("Referrals.referralCode");
+        return transactions.execute(session -> {
+            String code = repository.findCode(session, actorId)
+                    .orElseThrow(() -> new ServiceFailure(ServiceFailure.Reason.NOT_FOUND, "Пользователь не найден"));
+            return new ReferralCode(code);
+        });
     }
 
+    /**
+     * Возвращает список пользователей, приглашенных текущим пользователем.
+     */
     @Override
     public InvitedUsers referrals(String actorId) {
-        throw new UnsupportedOperationException("Referrals.referrals");
+        return transactions.execute(session ->
+                new InvitedUsers(repository.findInvitedUsers(session, actorId)));
     }
 }
