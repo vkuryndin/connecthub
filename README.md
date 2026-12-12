@@ -106,17 +106,17 @@ flowchart TB
 
 ## Текущее состояние
 
-Версия 0.2.0 — инфраструктурный каркас для командной разработки.
+Реализованы девять обязательных операций API. В Swagger UI выберите «Реализованные маршруты». В разделе «Контракт команды» также описаны две дополнительные операции, которые пока недоступны в приложении — просмотр исходящих заявок и отмена заявки.
 
 - Настроены Javalin, Hibernate ORM, HikariCP и Flyway.
 - Реализованы `TransactionManager`, `RequestValidator` и `GlobalExceptionHandler`. Ошибки API возвращаются в формате Problem Details (`application/problem+json`).
 - HTTP-запросы и сообщения приложения связываются через `X-Request-Id` и MDC.
-- При старте зарегистрированы [UserModule](src/main/java/org/connecthub/user/UserModule.java), [ReferralModule](src/main/java/org/connecthub/referral/ReferralModule.java) и [FriendshipModule](src/main/java/org/connecthub/friendship/FriendshipModule.java). У каждого свои интерфейсы сервисов и DTO. Три JPA-сущности уже подключены. Для бизнес-операций подготовлены классы с сигнатурами методов. Тимлид подключает каждый готовый маршрут вместе с его описанием OpenAPI.
+- [UserModule](src/main/java/org/connecthub/user/UserModule.java) регистрирует пользователей, [ReferralModule](src/main/java/org/connecthub/referral/ReferralModule.java) выдаёт код и список приглашённых, [FriendshipModule](src/main/java/org/connecthub/friendship/FriendshipModule.java) обрабатывает заявки и управляет списком друзей. Каждый модуль публикует свои операции из общего контракта в `/v3/api-docs`.
 - Доступны Swagger UI, OpenAPI JSON и YAML, Health Check, Liveness, Readiness и расширенная диагностика окружения.
 - Версия приложения из `VERSION` используется в Gradle, Build Info, диагностике, описании реализованных маршрутов и тегах релизных Docker-образов. У целевого контракта в `api/openapi.yaml` своя версия в поле `info.version`.
 - Подготовлены Docker Compose, диагностическая страница Nginx, проверки состояния контейнеров, ротация журналов, CI/CD и интеграционное окружение AWS.
 
-Flyway создаёт таблицы пользователей, заявок и дружбы и добавляет пять учебных пользователей U1–U5 с кодами DEMO0001–DEMO0005. Миграция демоданных выполняется один раз для каждого стенда. Бизнес-операции и идентификацию по `X-User-Id` реализуют участники.
+Flyway создаёт таблицы пользователей, заявок и дружбы и добавляет пять учебных пользователей U1–U5 с кодами DEMO0001–DEMO0005. Миграция демоданных выполняется один раз для каждого стенда. Регистрация открыта. Для остальных операций укажите ID существующего пользователя в заголовке `X-User-Id` или через **Authorize** в Swagger UI, например `U1`.
 
 ## Логирование
 
@@ -136,7 +136,13 @@ Docker Compose ограничивает размер журналов каждо
 
 ## Тестирование
 
-Из 101 сценария 88 приходятся на модульные и HTTP-тесты, ещё 13 проверяют интеграцию с PostgreSQL 19.
+[13 сценариев приёмки](docs/TEAM.md#acceptance) проверяют обязательные операции через HTTP и состояние PostgreSQL. [ConnectHubAcceptanceTest](src/test/java/org/connecthub/ConnectHubAcceptanceTest.java) запускает приложение с демоданными в отдельной схеме для каждого сценария. В последнем сценарии приложение перезапускается с той же базой.
+
+Чтобы повторить только приёмку в Linux/macOS, запустите из корня проекта с доступным Docker или заданными `TEST_DB_URL`, `TEST_DB_USER` и `TEST_DB_PASSWORD`
+
+```bash
+RUN_INTEGRATION_TESTS=true ./gradlew test --tests org.connecthub.ConnectHubAcceptanceTest --rerun-tasks
+```
 
 Проверяются конфигурация приложения, валидация DTO, обработка ошибок, корреляция HTTP-запросов и журналов, диагностика, OpenAPI и Swagger UI, регистрация модулей, запуск приложения, миграции Flyway, фиксация и откат транзакций, ограничения БД и сохранность данных после перезапуска.
 
