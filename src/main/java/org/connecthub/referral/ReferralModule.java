@@ -4,6 +4,9 @@ import io.javalin.config.JavalinConfig;
 import org.connecthub.common.TransactionManager;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.RequestValidator;
+import org.connecthub.referral.http.ReferralHandler;
+import org.connecthub.referral.persistence.ReferralRepository;
+import org.connecthub.user.UserModule;
 
 import java.util.List;
 import java.util.Map;
@@ -17,11 +20,14 @@ public final class ReferralModule implements ApplicationModule {
 
     @Override
     public void registerRoutes(JavalinConfig config, TransactionManager transactions, RequestValidator validator) {
-        // Подключите обработчик здесь, когда будет готов соответствующий сервис.
+        var service = new ReferralService(transactions, new ReferralRepository());
+        var handler = new ReferralHandler(service, UserModule.currentUser(transactions));
+        config.routes.get("/api/me/referral-code", handler::referralCode);
+        config.routes.get("/api/me/referrals", handler::referrals);
     }
 
     @Override
     public Map<String, Map<String, Object>> openApiPaths() {
-        return Map.of();
+        return ReferralHandler.openApiPaths();
     }
 }

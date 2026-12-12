@@ -5,18 +5,9 @@ import org.connecthub.common.TransactionManager;
 import org.connecthub.common.logging.HttpRequestLogging;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.BuildInfo;
-import org.connecthub.config.OpenApiConfig;
 import org.connecthub.config.RequestValidator;
 import org.connecthub.friendship.FriendshipModule;
-import org.connecthub.friendship.connection.FriendshipService;
-import org.connecthub.friendship.connection.persistence.FriendshipRepository;
-import org.connecthub.friendship.http.FriendshipHandler;
-import org.connecthub.friendship.request.RequestService;
-import org.connecthub.friendship.request.persistence.RequestRepository;
-import org.connecthub.user.AccountService;
 import org.connecthub.user.UserModule;
-import org.connecthub.user.http.HeaderCurrentUser;
-import org.connecthub.user.persistence.UserRepository;
 import org.hibernate.Session;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
@@ -317,22 +308,15 @@ class PostgreSqlIntegrationTest {
 
     // A test-only module uses the existing Flyway probe table. It is not registered in production.
     private static final class ProbeModule implements ApplicationModule {
-        private static final String ACCEPT = "/api/friend-requests/{requestId}/accept";
-
         public List<Class<?>> entities() { return List.of(InfrastructureProbe.class); }
 
         public void registerRoutes(JavalinConfig config, TransactionManager transactions, RequestValidator validator) {
-            var currentUser = new HeaderCurrentUser(new AccountService(transactions, new UserRepository()));
-            var handler = new FriendshipHandler(new RequestService(transactions, new RequestRepository()),
-                    new FriendshipService(transactions, new FriendshipRepository()), currentUser, validator);
-            config.routes.post(ACCEPT, handler::accept);
             config.routes.get("/api/test-probe", ctx -> ctx.json(Map.of("value", transactions.execute(session ->
                     session.find(InfrastructureProbe.class, 1).getValue()))));
         }
 
         public Map<String, Map<String, Object>> openApiPaths() {
-            return Map.of(ACCEPT, OpenApiConfig.contractOperations(Map.of(ACCEPT, "post")).get(ACCEPT),
-                    "/api/test-probe", Map.of("get", Map.of("responses",
+            return Map.of("/api/test-probe", Map.of("get", Map.of("responses",
                     Map.of("200", Map.of("description", "Test probe")))));
         }
     }

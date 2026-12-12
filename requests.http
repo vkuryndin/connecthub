@@ -107,6 +107,18 @@ Accept: application/json
 
 > {%
     client.test("OpenAPI version", function () { client.assert(response.status === 200 && response.body.info.title === "ConnectHub API" && /^\d+\.\d+\.\d+$/.test(response.body.info.version)); });
+    client.test("Swagger содержит все обязательные операции", function () {
+        const paths = response.body.paths;
+        client.assert(paths["/api/users"].post.security.length === 0);
+        client.assert(!!paths["/api/me/referral-code"].get);
+        client.assert(!!paths["/api/me/referrals"].get);
+        client.assert(!!paths["/api/friend-requests"].post);
+        client.assert(!!paths["/api/me/friend-requests/incoming"].get);
+        client.assert(!!paths["/api/friend-requests/{requestId}/accept"].post);
+        client.assert(!!paths["/api/friend-requests/{requestId}/reject"].post);
+        client.assert(!!paths["/api/me/friends"].get);
+        client.assert(!!paths["/api/me/friends/{friendId}"].delete);
+    });
 %}
 
 ### OpenAPI YAML
@@ -121,17 +133,16 @@ Accept: application/yaml
 
 
 # ======================================================================
-# Задача №4. HTTP для регистрации и дружбы
+# Регистрация, реферальные приглашения и дружба
 # ======================================================================
-# Выполняйте этот блок сверху вниз в IntelliJ HTTP Client после подключения
-# маршрутов тимлидом и реализации Accounts, Requests, Friendships.
+# Выполняйте этот блок сверху вниз в IntelliJ HTTP Client.
 # Используйте только тестовую БД: создаются три пользователя и история заявок.
 # Первый запрос создаёт уникальные логины для каждого прогона. ID и код
 # сохраняются в client.global; перед новым прогоном начните с первого запроса.
 # ZZZZ9999 — неизвестный реферальный код из ТЗ; убедитесь, что он не занят.
 # UNKNOWN-TASK04 — несуществующий ID пользователя/заявки (формат ID: U... / R...).
 # Блок проверяет HTTP и наблюдаемое состояние через API. Транзакции, состояние
-# таблиц, список приглашённых и перезапуск проверяются при общей приёмке.
+# таблиц и перезапуск проверяются при общей приёмке.
 
 ### HTTP-04.01. Регистрация A без приглашения
 < {%
@@ -183,6 +194,32 @@ Content-Type: application/json
         client.assert(Object.keys(response.body).length === 3);
         client.global.set("task04UserB", response.body.id);
         client.global.set("task04CodeB", response.body.referralCode);
+    });
+%}
+
+### Код A совпадает с кодом из ответа на регистрацию
+GET {{baseUrl}}/api/me/referral-code
+X-User-Id: {{task04UserA}}
+Accept: application/json
+
+> {%
+    client.test("200 — Код A не изменился", function () {
+        client.assert(response.status === 200);
+        client.assert(response.body.referralCode === client.global.get("task04CodeA"));
+    });
+%}
+
+### В списке приглашённых A только B
+GET {{baseUrl}}/api/me/referrals
+X-User-Id: {{task04UserA}}
+Accept: application/json
+
+> {%
+    client.test("200 — A пригласил B", function () {
+        client.assert(response.status === 200);
+        client.assert(response.body.total === 1 && response.body.users.length === 1);
+        client.assert(response.body.users[0].id === client.global.get("task04UserB"));
+        client.assert(response.body.users[0].login === client.global.get("task04LoginB"));
     });
 %}
 

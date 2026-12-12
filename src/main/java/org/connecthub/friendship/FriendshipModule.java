@@ -4,8 +4,14 @@ import io.javalin.config.JavalinConfig;
 import org.connecthub.common.TransactionManager;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.RequestValidator;
+import org.connecthub.friendship.connection.FriendshipService;
 import org.connecthub.friendship.connection.persistence.FriendshipEntity;
+import org.connecthub.friendship.connection.persistence.FriendshipRepository;
+import org.connecthub.friendship.http.FriendshipHandler;
+import org.connecthub.friendship.request.RequestService;
 import org.connecthub.friendship.request.persistence.FriendRequestEntity;
+import org.connecthub.friendship.request.persistence.RequestRepository;
+import org.connecthub.user.UserModule;
 
 import java.util.List;
 import java.util.Map;
@@ -19,11 +25,19 @@ public final class FriendshipModule implements ApplicationModule {
 
     @Override
     public void registerRoutes(JavalinConfig config, TransactionManager transactions, RequestValidator validator) {
-        // Подключите обработчик здесь, когда будет готов соответствующий сервис.
+        var requests = new RequestService(transactions, new RequestRepository());
+        var friendships = new FriendshipService(transactions, new FriendshipRepository());
+        var handler = new FriendshipHandler(requests, friendships, UserModule.currentUser(transactions), validator);
+        config.routes.post("/api/friend-requests", handler::send);
+        config.routes.get("/api/me/friend-requests/incoming", handler::incoming);
+        config.routes.post("/api/friend-requests/{requestId}/accept", handler::accept);
+        config.routes.post("/api/friend-requests/{requestId}/reject", handler::reject);
+        config.routes.get("/api/me/friends", handler::friends);
+        config.routes.delete("/api/me/friends/{friendId}", handler::remove);
     }
 
     @Override
     public Map<String, Map<String, Object>> openApiPaths() {
-        return Map.of();
+        return FriendshipHandler.openApiPaths();
     }
 }
