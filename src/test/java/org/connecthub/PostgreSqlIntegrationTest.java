@@ -6,12 +6,17 @@ import org.connecthub.common.logging.HttpRequestLogging;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.BuildInfo;
 import org.connecthub.config.RequestValidator;
+import org.connecthub.friendship.FriendshipModule;
+import org.connecthub.user.UserModule;
 import org.hibernate.Session;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -34,7 +39,8 @@ class PostgreSqlIntegrationTest {
     @BeforeAll
     static void start() throws Exception {
         database = TestDatabase.open();
-        app = ConnectHubApplication.start(database.settings(), List.of(new ProbeModule()));
+        app = ConnectHubApplication.start(database.settings(),
+                List.of(new ProbeModule(), new UserModule(), new FriendshipModule()));
     }
 
     @AfterAll
@@ -61,6 +67,109 @@ class PostgreSqlIntegrationTest {
             return r.getObject(1);
         }
     }
+
+    @Test
+    @DisplayName("Получатель принимает заявку один раз, а повтор не восстанавливает удалённую дружбу")
+    void acceptsFriendRequestThroughRegisteredRoute() throws Exception {
+        // Given — открытая заявка от U3 к U2.
+        String path = "/api/friend-requests/{requestId}/accept";
+        assertEquals("accept-test", query("""
+                INSERT INTO friend_requests (id, sender_id, recipient_id, status)
+                VALUES ('accept-test', 'U3', 'U2', 'pending') RETURNING id
+                """));
+
+        // When — получатель дважды принимает заявку.
+        var first = acceptRequest("accept-test", "U2");
+        var second = acceptRequest("accept-test", "U2");
+
+        // Then — маршрут описан в API, оба ответа успешны, а дружба одна.
+        assertTrue(getJson("/v3/api-docs").getJSONObject("paths").getJSONObject(path).has("post"));
+        for (var response : List.of(first, second)) {
+            assertEquals(200, response.statusCode(), response.body());
+            assertEquals("accepted", new JSONObject(response.body()).getString("status"));
+        }
+        assertEquals("accepted", query("SELECT status FROM friend_requests WHERE id = 'accept-test'"));
+        assertEquals(1L, query("SELECT count(*) FROM friendships WHERE user_low_id = 'U2' AND user_high_id = 'U3'"));
+
+        // Given — дружба удалена.
+        assertEquals("U2", query("""
+                DELETE FROM friendships WHERE user_low_id = 'U2' AND user_high_id = 'U3' RETURNING user_low_id
+                """));
+        // When — получатель снова принимает ту же заявку.
+        var retry = acceptRequest("accept-test", "U2");
+
+        // Then — ответ успешен, дружба не восстановлена.
+        assertEquals(200, retry.statusCode(), retry.body());
+        assertEquals("accepted", new JSONObject(retry.body()).getString("status"));
+        assertEquals(0L, query("SELECT count(*) FROM friendships WHERE user_low_id = 'U2' AND user_high_id = 'U3'"));
+    }
+
+    @Test
+    @DisplayName("Ошибки идентификации, прав и отсутствующей заявки не создают дружбу")
+    void checksCallerAndReportsMissingRequest() throws Exception {
+        // Given — открытая заявка от U4 к U5.
+        assertEquals("accept-auth", query("""
+                INSERT INTO friend_requests (id, sender_id, recipient_id, status)
+                VALUES ('accept-auth', 'U4', 'U5', 'pending') RETURNING id
+                """));
+
+        // When — заявку пытаются принять без ID, с неизвестным ID, от имени отправителя
+        // или постороннего. Получатель также обращается к отсутствующей заявке.
+        var missingUser = acceptRequest("accept-auth", null);
+        var unknownUser = acceptRequest("accept-auth", "unknown-user");
+        var sender = acceptRequest("accept-auth", "U4");
+        var otherUser = acceptRequest("accept-auth", "U1");
+        var missingRequest = acceptRequest("missing-request", "U5");
+
+        // Then — API возвращает ошибки, заявка остаётся открытой.
+        assertProblem(401, missingUser);
+        assertProblem(401, unknownUser);
+        assertProblem(403, sender);
+        assertProblem(403, otherUser);
+        assertProblem(404, missingRequest);
+        assertEquals("pending", query("SELECT status FROM friend_requests WHERE id = 'accept-auth'"));
+        assertEquals(0L, query("SELECT count(*) FROM friendships WHERE user_low_id = 'U4' AND user_high_id = 'U5'"));
+    }
+
+    @ParameterizedTest(name = "Получатель не может принять заявку со статусом {0}")
+    @ValueSource(strings = {"rejected", "cancelled"})
+    void cannotAcceptClosedRequest(String status) throws Exception {
+        // Given — закрытая заявка от U1 к U2.
+        try (var connection = app.database().dataSource().getConnection();
+             var statement = connection.prepareStatement("""
+                     INSERT INTO friend_requests (id, sender_id, recipient_id, status)
+                     VALUES (?, 'U1', 'U2', ?)
+                     """)) {
+            statement.setString(1, "accept-" + status);
+            statement.setString(2, status);
+            assertEquals(1, statement.executeUpdate());
+        }
+
+        // When — получатель пытается принять заявку.
+        var response = acceptRequest("accept-" + status, "U2");
+
+        // Then — API возвращает 409, статус сохраняется, дружба не создаётся.
+        assertProblem(409, response);
+        assertEquals(status, query("SELECT status FROM friend_requests WHERE id = 'accept-" + status + "'"));
+        assertEquals(0L, query("SELECT count(*) FROM friendships WHERE user_low_id = 'U1' AND user_high_id = 'U2'"));
+    }
+
+    private HttpResponse<String> acceptRequest(String requestId, String userId) throws Exception {
+        var uri = URI.create("http://127.0.0.1:" + app.port() + "/api/friend-requests/" + requestId + "/accept");
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.noBody());
+        if (userId != null) {
+            request.header("X-User-Id", userId);
+        }
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void assertProblem(int status, HttpResponse<String> response) {
+        assertEquals(status, response.statusCode(), response.body());
+        assertTrue(response.headers().firstValue("Content-Type").orElseThrow().startsWith("application/problem+json"));
+        assertEquals(status, new JSONObject(response.body()).getInt("status"));
+    }
+
     @Test
     void exposesConsistentBuildAndApiVersion() throws Exception {
         String version = BuildInfo.load().version();
