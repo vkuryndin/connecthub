@@ -4,6 +4,7 @@ import org.connecthub.common.TransactionManager;
 import org.connecthub.common.exception.ServiceFailure;
 import org.connecthub.friendship.dto.FriendRequestInput;
 import org.connecthub.friendship.dto.IncomingRequest;
+import org.connecthub.friendship.dto.OutgoingRequest;
 import org.connecthub.friendship.dto.SentRequest;
 import org.connecthub.friendship.request.persistence.RequestRepository;
 import org.slf4j.Logger;
@@ -70,5 +71,10 @@ public final class RequestService implements Requests {
     }
 
     private record SendResult(SentRequest response, boolean created) {
+    }
+
+    @Override
+    public List<OutgoingRequest> outgoing(String actorId) {
+        return transactions.execute(session -> repository.outgoing(session, actorId));
     }
 }

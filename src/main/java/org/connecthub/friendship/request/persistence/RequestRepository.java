@@ -7,6 +7,7 @@ import org.hibernate.Session;
 
 import java.util.List;
 import java.util.Optional;
+import org.connecthub.friendship.dto.OutgoingRequest;
 
 /** Репозиторий выполняет запросы в сессии Hibernate, которую передал сервис. */
 public final class RequestRepository {
@@ -61,6 +62,17 @@ public final class RequestRepository {
                           and r.status = 'pending'
                         """, IncomingRequest.class)
                 .setParameter("recipientId", recipientId)
+                .getResultList();
+    }
+
+    public List<OutgoingRequest> outgoing(Session session, String senderId) {
+        return session.createSelectionQuery("""
+                    select new org.connecthub.friendship.dto.OutgoingRequest(
+                        r.id, r.recipientId, r.status)
+                    from FriendRequestEntity r
+                    where r.senderId = :senderId
+                    """, OutgoingRequest.class)
+                .setParameter("senderId", senderId)
                 .getResultList();
     }
 }

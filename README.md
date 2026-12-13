@@ -115,8 +115,10 @@ flowchart TB
 | GET | `/api/me/referrals` | Список приглашённых и их количество |
 | POST | `/api/friend-requests` | Отправка заявки в друзья |
 | GET | `/api/me/friend-requests/incoming` | Входящие заявки, ожидающие решения |
+| GET | `/api/me/friend-requests/outgoing` | Все свои исходящие заявки с ID заявки, ID получателя и текущим статусом |
 | POST | `/api/friend-requests/{requestId}/accept` | Принятие заявки и создание дружбы |
 | POST | `/api/friend-requests/{requestId}/reject` | Отклонение заявки |
+| POST | `/api/friend-requests/{requestId}/cancel` | Отмена своей заявки в статусе `pending`. После отмены можно отправить новую |
 | GET | `/api/me/friends` | Список друзей |
 | DELETE | `/api/me/friends/{friendId}` | Удаление дружбы у обоих пользователей |
 
@@ -124,7 +126,7 @@ flowchart TB
 
 Для остальных операций укажите ID существующего пользователя в заголовке `X-User-Id` или через **Authorize** в Swagger UI. На новой базе Flyway один раз создаёт [демопользователей](src/main/resources/db/migration/V2__demo_users.sql) U1–U5 с кодами DEMO0001–DEMO0005. Примеры запросов и проверок собраны в [requests.http](requests.http).
 
-[Полный контракт OpenAPI](src/main/resources/api/openapi.yaml) доступен в Swagger UI как «Контракт команды». В нём также описаны просмотр исходящих заявок и отмена заявки. Эти два маршрута пока не подключены.
+[Полный контракт OpenAPI](src/main/resources/api/openapi.yaml) доступен в Swagger UI как «Контракт команды».
 
 Версия приложения из `VERSION` используется в Gradle, Build Info, диагностике, описании реализованных маршрутов и тегах релизных Docker-образов. У полного контракта в `api/openapi.yaml` своя версия в поле `info.version`.
 

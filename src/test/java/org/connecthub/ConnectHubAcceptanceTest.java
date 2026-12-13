@@ -89,6 +89,34 @@ class ConnectHubAcceptanceTest {
     }
 
     @Test
+    @DisplayName("Исходящие заявки видны отправителю и показывают текущий статус")
+    void outgoingRequests() throws Exception {
+        String path = "/api/me/friend-requests/outgoing";
+
+        request("GET", path, null, null, 401);
+        request("GET", path, "U999999", null, 401);
+
+        String id = send("U2", "U3");
+        send("U4", "U2");
+
+        var outgoing = new JSONArray(request("GET", path, "U2", null, 200));
+        assertEquals(1, outgoing.length());
+        var item = outgoing.getJSONObject(0);
+        assertEquals(id, item.getString("id"));
+        assertEquals("U3", item.getString("recipientId"));
+        assertEquals("pending", item.getString("status"));
+
+        assertTrue(new JSONArray(request("GET", path, "U3", null, 200)).isEmpty());
+
+        accept("U3", id);
+
+        var afterAccept = new JSONArray(request("GET", path, "U2", null, 200));
+        assertEquals(1, afterAccept.length());
+        assertEquals(id, afterAccept.getJSONObject(0).getString("id"));
+        assertEquals("accepted", afterAccept.getJSONObject(0).getString("status"));
+    }
+
+    @Test
     @DisplayName("06. Принятая заявка создаёт одну взаимную дружбу")
     void acceptedRequest() throws Exception {
         String id = send("U2", "U3");

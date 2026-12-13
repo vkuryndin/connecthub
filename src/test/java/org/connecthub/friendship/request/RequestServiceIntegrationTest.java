@@ -6,6 +6,7 @@ import org.connecthub.config.DatabaseConfig;
 import org.connecthub.friendship.connection.persistence.FriendshipEntity;
 import org.connecthub.friendship.dto.FriendRequestInput;
 import org.connecthub.friendship.dto.IncomingRequest;
+import org.connecthub.friendship.dto.OutgoingRequest;
 import org.connecthub.friendship.request.persistence.FriendRequestEntity;
 import org.connecthub.friendship.request.persistence.RequestRepository;
 import org.connecthub.user.persistence.UserEntity;
@@ -211,5 +212,24 @@ class RequestServiceIntegrationTest {
     }
 
     private record StoredRequest(String id, String senderId, String recipientId, String status) {
+    }
+
+    @Test
+    void listsOnlyOwnOutgoingRequestsWithTheirCurrentStatuses() {
+        var pending = requests.send("U2", new FriendRequestInput("U3"));
+        requests.send("U4", new FriendRequestInput("U2"));
+
+        String rejectedId = database.transactions().execute(session -> {
+            var rejected = new FriendRequestEntity("U2", "U5", "rejected");
+            session.persist(rejected);
+            session.flush();
+            return rejected.getId();
+        });
+
+        var outgoing = requests.outgoing("U2");
+        assertEquals(2, outgoing.size());
+        assertTrue(outgoing.contains(new OutgoingRequest(pending.id(), "U3", "pending")));
+        assertTrue(outgoing.contains(new OutgoingRequest(rejectedId, "U5", "rejected")));
+        assertTrue(requests.outgoing("U1").isEmpty());
     }
 }
