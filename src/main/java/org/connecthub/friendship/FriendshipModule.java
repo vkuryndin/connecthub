@@ -32,6 +32,7 @@ public final class FriendshipModule implements ApplicationModule {
         config.routes.get("/api/me/friend-requests/incoming", handler::incoming);
         config.routes.post("/api/friend-requests/{requestId}/accept", handler::accept);
         config.routes.post("/api/friend-requests/{requestId}/reject", handler::reject);
+        config.routes.post("/api/friend-requests/{requestId}/cancel", handler::cancel);
         config.routes.get("/api/me/friends", handler::friends);
         config.routes.delete("/api/me/friends/{friendId}", handler::remove);
     }

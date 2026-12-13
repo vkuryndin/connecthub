@@ -16,7 +16,9 @@ import static org.connecthub.common.exception.ServiceFailure.Reason.FORBIDDEN;
 import static org.connecthub.common.exception.ServiceFailure.Reason.NOT_FOUND;
 import static org.connecthub.friendship.request.FriendRequestStatus.ACCEPTED;
 import static org.connecthub.friendship.request.FriendRequestStatus.PENDING;
+import static org.connecthub.friendship.request.FriendRequestStatus.CANCELLED;
 import static org.connecthub.friendship.request.FriendRequestStatus.REJECTED;
+
 
 public final class FriendshipService implements Friendships {
     private static final Logger LOG = LoggerFactory.getLogger(FriendshipService.class);
@@ -121,5 +123,26 @@ public final class FriendshipService implements Friendships {
         if (removed) {
             LOG.info("Friendship removed");
         }
+    }
+
+    @Override
+    public void cancel(String actorId, String requestId) {
+        transactions.execute(session -> {
+            var request = repository.findRequestForDecision(session, requestId)
+                    .orElseThrow(() -> new ServiceFailure(NOT_FOUND, "Заявка не найдена."));
+
+            if (!actorId.equals(request.getSenderId())) {
+                throw new ServiceFailure(FORBIDDEN, "Отменить заявку может только её отправитель.");
+            }
+
+            if (!PENDING.value().equals(request.getStatus())) {
+                throw new ServiceFailure(CONFLICT, "Отменить можно только открытую заявку.");
+            }
+
+            request.setStatus(CANCELLED.value());
+            return null;
+        });
+
+        LOG.info("Friend request cancelled id={}", requestId);
     }
 }
