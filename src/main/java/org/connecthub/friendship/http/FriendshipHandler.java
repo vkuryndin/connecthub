@@ -43,6 +43,12 @@ public final class FriendshipHandler {
         ctx.json(requests.incoming(actorId));
     }
 
+    // GET /api/me/friend-requests/outgoing
+    public void outgoing(Context ctx) {
+        String actorId = currentUser.requireId(ctx);
+        ctx.json(requests.outgoing(actorId));
+    }
+
     // POST /api/friend-requests/{requestId}/accept
     public void accept(Context ctx) {
         String actorId = currentUser.requireId(ctx);
@@ -86,6 +92,7 @@ public final class FriendshipHandler {
         return OpenApiConfig.contractOperations(Map.of(
                 "/api/friend-requests", "post",
                 "/api/me/friend-requests/incoming", "get",
+                "/api/me/friend-requests/outgoing", "get",
                 "/api/friend-requests/{requestId}/accept", "post",
                 "/api/friend-requests/{requestId}/reject", "post",
                 "/api/me/friends", "get",

@@ -99,6 +99,7 @@ class Task04HttpTest {
             config.routes.post("/api/users", user::register);
             config.routes.post("/api/friend-requests", friendship::send);
             config.routes.get("/api/me/friend-requests/incoming", friendship::incoming);
+            config.routes.get("/api/me/friend-requests/outgoing", friendship::outgoing);
             config.routes.post("/api/friend-requests/{requestId}/accept", friendship::accept);
             config.routes.post("/api/friend-requests/{requestId}/reject", friendship::reject);
             config.routes.get("/api/me/friends", friendship::friends);
@@ -350,15 +351,20 @@ class Task04HttpTest {
     }
 
     @Test
-    void publishesExactlySevenOperationsIdenticalToTargetContract() throws Exception {
+    void publishesExactlyEightOperationsIdenticalToTargetContract() throws Exception {
         // Проверяем опубликованные описания, а не только наличие маршрутов в целевом YAML.
         Map<String, Object> contract = new YAMLMapper().readValue(get("/v3/api-docs/contract.yaml").body(), new TypeReference<>() {});
         Map<String, Object> json = new JsonMapper().readValue(get("/v3/api-docs").body(), new TypeReference<>() {});
         Map<String, Object> yaml = new YAMLMapper().readValue(get("/v3/api-docs.yaml").body(), new TypeReference<>() {});
         assertEquals(json, yaml);
-        var expected = Map.of("/api/users", "post", "/api/friend-requests", "post",
-                "/api/me/friend-requests/incoming", "get", "/api/friend-requests/{requestId}/accept", "post",
-                "/api/friend-requests/{requestId}/reject", "post", "/api/me/friends", "get",
+        var expected = Map.of(
+                "/api/users", "post",
+                "/api/friend-requests", "post",
+                "/api/me/friend-requests/incoming", "get",
+                "/api/me/friend-requests/outgoing", "get",
+                "/api/friend-requests/{requestId}/accept", "post",
+                "/api/friend-requests/{requestId}/reject", "post",
+                "/api/me/friends", "get",
                 "/api/me/friends/{friendId}", "delete");
         var actualPaths = (Map<?, ?>) json.get("paths");
         var contractPaths = (Map<?, ?>) contract.get("paths");
