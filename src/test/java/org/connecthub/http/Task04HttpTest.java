@@ -102,6 +102,7 @@ class Task04HttpTest {
             config.routes.get("/api/me/friend-requests/outgoing", friendship::outgoing);
             config.routes.post("/api/friend-requests/{requestId}/accept", friendship::accept);
             config.routes.post("/api/friend-requests/{requestId}/reject", friendship::reject);
+            config.routes.post("/api/friend-requests/{requestId}/cancel", friendship::cancel);
             config.routes.get("/api/me/friends", friendship::friends);
             config.routes.delete("/api/me/friends/{friendId}", friendship::remove);
         });
@@ -351,7 +352,7 @@ class Task04HttpTest {
     }
 
     @Test
-    void publishesExactlyEightOperationsIdenticalToTargetContract() throws Exception {
+    void publishesExactlyNineOperationsIdenticalToTargetContract() throws Exception {
         // Проверяем опубликованные описания, а не только наличие маршрутов в целевом YAML.
         Map<String, Object> contract = new YAMLMapper().readValue(get("/v3/api-docs/contract.yaml").body(), new TypeReference<>() {});
         Map<String, Object> json = new JsonMapper().readValue(get("/v3/api-docs").body(), new TypeReference<>() {});
@@ -364,6 +365,7 @@ class Task04HttpTest {
                 "/api/me/friend-requests/outgoing", "get",
                 "/api/friend-requests/{requestId}/accept", "post",
                 "/api/friend-requests/{requestId}/reject", "post",
+                "/api/friend-requests/{requestId}/cancel", "post",
                 "/api/me/friends", "get",
                 "/api/me/friends/{friendId}", "delete");
         var actualPaths = (Map<?, ?>) json.get("paths");

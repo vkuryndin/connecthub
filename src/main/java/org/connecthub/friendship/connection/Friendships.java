@@ -10,7 +10,7 @@ public interface Friendships {
 
     /** Отклонить заявку может только получатель. Повторное отклонение завершается успешно. */
     void reject(String actorId, String requestId);
-
+    void cancel(String actorId, String requestId);
     List<UserSummary> friends(String actorId);
 
     /** Удалить дружбу может любой из двух друзей. Повторное удаление завершается успешно. */

@@ -314,4 +314,28 @@ class ConnectHubAcceptanceTest {
         assertEquals(expected, response.statusCode(), method + " " + path);
         return response.body();
     }
+
+    @Test
+    @DisplayName("Отправитель отменяет заявку и может отправить новую")
+    void cancelsOutgoingRequest() throws Exception {
+        String id = send("U2", "U3");
+        String path = "/api/friend-requests/" + id + "/cancel";
+
+        request("POST", path, null, null, 401);
+        request("POST", path, "U3", null, 403);
+        assertCount(1, "SELECT count(*) FROM friend_requests WHERE id=? AND status='pending'", id);
+
+        var response = new JSONObject(request("POST", path, "U2", null, 200));
+        assertEquals("cancelled", response.getString("status"));
+        assertCount(1, "SELECT count(*) FROM friend_requests WHERE id=? AND status='cancelled'", id);
+        assertTrue(incoming("U3").isEmpty());
+
+        request("POST", path, "U2", null, 409);
+
+        String newId = send("U2", "U3");
+        assertNotEquals(id, newId);
+        assertCount(2, "SELECT count(*) FROM friend_requests");
+        assertCount(1, "SELECT count(*) FROM friend_requests WHERE id=? AND status='cancelled'", id);
+        assertCount(1, "SELECT count(*) FROM friend_requests WHERE id=? AND status='pending'", newId);
+    }
 }

@@ -64,6 +64,13 @@ public final class FriendshipHandler {
         ctx.json(new RequestDecision(RequestDecision.Status.REJECTED));
     }
 
+    // POST /api/friend-requests/{requestId}/cancel
+    public void cancel(Context ctx) {
+        String actorId = currentUser.requireId(ctx);
+        friendships.cancel(actorId, pathId(ctx, "requestId"));
+        ctx.json(new RequestDecision(RequestDecision.Status.CANCELLED));
+    }
+
     // GET /api/me/friends
     public void friends(Context ctx) {
         String actorId = currentUser.requireId(ctx);
@@ -95,6 +102,7 @@ public final class FriendshipHandler {
                 "/api/me/friend-requests/outgoing", "get",
                 "/api/friend-requests/{requestId}/accept", "post",
                 "/api/friend-requests/{requestId}/reject", "post",
+                "/api/friend-requests/{requestId}/cancel", "post",
                 "/api/me/friends", "get",
                 "/api/me/friends/{friendId}", "delete"));
     }
