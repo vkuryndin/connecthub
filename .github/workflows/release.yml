@@ -10,11 +10,12 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       RUN_INTEGRATION_TESTS: 'true'
       APP_PORT: '18080'
       APP_ENV: ci
+      APP_DIAGNOSTICS_ENABLED: 'true'
       APP_BIND_ADDRESS: '127.0.0.1'
       DB_USERNAME: ciuser
       DB_PASSWORD: ci-smoke-only
@@ -43,7 +44,7 @@ jobs:
           npm audit --audit-level=low
           npm test
           npm run build
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
       - name: Build Docker images
         shell: bash
         run: |
@@ -121,7 +122,20 @@ jobs:
         working-directory: frontend
         env:
           E2E_BASE_URL: http://127.0.0.1:18080
-        run: npm run test:e2e
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/chromium
+        run: npm run test:e2e -- --output=test-results/chromium
+      - name: Firefox, WebKit and mobile compatibility
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:18080
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/matrix
+        run: npm run test:e2e:matrix -- --output=test-results/matrix
+      - name: Emulated weak device and JavaScript usage report
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:18080
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/performance
+        run: npm run test:e2e:perf -- --output=test-results/performance
       - name: Container logs on failure
         if: failure() && env.CONNECTHUB_IMAGE != ''
         run: docker compose -p connecthub-smoke -f compose.aws.yml logs --tail=200
@@ -146,6 +160,13 @@ jobs:
           docker push "$IMAGE_NAME:latest"
           docker push "$FRONTEND_IMAGE_NAME:latest"
           docker logout ghcr.io
+      - name: Collect frontend bundle report
+        if: always()
+        run: |
+          if [ -f frontend/dist/.vite/bundle-report.json ]; then
+            mkdir -p build/reports/frontend
+            cp frontend/dist/.vite/bundle-report.json build/reports/frontend/bundle-report.json
+          fi
       - name: Upload reports and distribution
         if: always()
         uses: actions/upload-artifact@v7

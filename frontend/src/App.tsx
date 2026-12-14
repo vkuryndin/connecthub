@@ -1,31 +1,55 @@
-import { useEffect, useState } from 'react';
-import { Navigate, Outlet, Route, Routes, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
-import { AppBar, Box, Button, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Toolbar, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { BrandMark, UserAvatar } from './visuals';
-import DarkMode from '@mui/icons-material/DarkModeOutlined';
-import LightMode from '@mui/icons-material/LightModeOutlined';
-import Dashboard from '@mui/icons-material/DashboardOutlined';
-import People from '@mui/icons-material/PeopleOutline';
-import PersonAdd from '@mui/icons-material/PersonAddAlt1Outlined';
-import Gift from '@mui/icons-material/CardGiftcardOutlined';
-import Person from '@mui/icons-material/PersonOutline';
-import Info from '@mui/icons-material/InfoOutlined';
-import Logout from '@mui/icons-material/Logout';
-import MenuIcon from '@mui/icons-material/Menu';
-import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
-import { useQuery } from '@tanstack/react-query';
-import { ApiError, api, keys } from './api';
+import { lazy, useEffect } from 'react';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Shell } from './layouts/Shell';
 import { useSession } from './context';
-import { Failure, Loading } from './components';
-import { Login, Register } from './auth';
-import { Home, Friends, RequestsPage, Referrals, ProfilePage } from './pages';
-import { About } from './about';
-const links = [{ title: 'Главная', path: '/', icon: <Dashboard /> }, { title: 'Мои друзья', path: '/friends', icon: <People /> }, { title: 'Заявки в друзья', path: '/requests', icon: <PersonAdd /> }, { title: 'Мои приглашения', path: '/referrals', icon: <Gift /> }, { title: 'Мой профиль', path: '/profile', icon: <Person /> }];
-const drawerWidth = 245;
-function Shell() { const { actor, mode, toggle, logout } = useSession(); const nav = useNavigate(); const loc = useLocation(); const theme = useTheme(); const desktop = useMediaQuery(theme.breakpoints.up('md')); const [mobile, setMobile] = useState(false); const [anchor, setAnchor] = useState<HTMLElement | null>(null); const onAuth = loc.pathname === '/login' || loc.pathname === '/register' || loc.pathname === '/join'; const privateShell = !!actor && !onAuth; const profile = useQuery({ queryKey: keys.me(actor ?? ''), queryFn: ({ signal }) => api.me(actor!, signal), enabled: privateShell }); const incoming = useQuery({ queryKey: keys.incoming(actor ?? '', 0, 5), queryFn: ({ signal }) => api.incoming(actor!, 0, 5, signal), enabled: privateShell && profile.isSuccess }); useEffect(() => { if (profile.error instanceof ApiError && profile.error.status === 401) {
-    logout();
-    nav('/login', { replace: true });
-} }, [profile.error, logout, nav]); function exit() { setAnchor(null); logout(); nav('/login', { replace: true }); } const menu = <Box height="100%" display="flex" flexDirection="column" p={1.5}><List sx={{ pt: 1 }}>{links.map(l => <ListItemButton key={l.path} component={RouterLink} to={l.path} selected={loc.pathname === l.path} onClick={() => setMobile(false)} sx={{ borderRadius: 2, mb: .5, '&.Mui-selected': { color: 'primary.main' } }}><ListItemIcon sx={{ minWidth: 36, color: 'inherit' }}>{l.icon}</ListItemIcon><ListItemText primary={l.title} slotProps={{ primary: { fontSize: 14, fontWeight: loc.pathname === l.path ? 700 : 500 } }}/>{l.path === '/requests' && !!incoming.data?.total && <Typography color="primary.main" fontWeight={700} ml={1}>{incoming.data.total}</Typography>}</ListItemButton>)}</List><Box flex={1}/><List><ListItemButton component={RouterLink} to="/about" selected={loc.pathname === '/about'} onClick={() => setMobile(false)} sx={{ borderRadius: 2 }}><ListItemIcon sx={{ minWidth: 36 }}><Info /></ListItemIcon><ListItemText primary="О сервисе"/></ListItemButton><ListItemButton onClick={exit} sx={{ borderRadius: 2 }}><ListItemIcon sx={{ minWidth: 36 }}><Logout /></ListItemIcon><ListItemText primary="Выйти"/></ListItemButton></List></Box>; return <><AppBar position="sticky" color="inherit" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', zIndex: t => t.zIndex.drawer + 1 }}><Toolbar sx={{ minHeight: '64px!important', gap: 1 }}>{privateShell && !desktop && <IconButton onClick={() => setMobile(true)} aria-label="Открыть меню"><MenuIcon /></IconButton>}<Stack direction="row" spacing={1} alignItems="center" component={RouterLink} to={actor ? '/' : '/login'} sx={{ textDecoration: 'none', color: 'primary.main' }}><BrandMark/><Typography variant="h6" fontWeight={800} color="text.primary" sx={{ letterSpacing: -.6 }}>Connect<Box component="span" color="primary.main">Hub</Box></Typography></Stack><Box flex={1}/><IconButton onClick={toggle} aria-label={mode === 'light' ? 'Тёмная тема' : 'Светлая тема'}>{mode === 'light' ? <DarkMode /> : <LightMode />}</IconButton>{privateShell ? <><Button onClick={e => setAnchor(e.currentTarget)} aria-label="Меню профиля" color="inherit" sx={{ minWidth: 0, px: 1 }}><Box sx={{ mr: { xs: 0, sm: 1 } }}><UserAvatar id={actor!} login={profile.data?.login ?? actor!} size={34} eager/></Box><Typography noWrap sx={{ maxWidth: 120, display: { xs: 'none', sm: 'block' } }}>{profile.data?.login ?? actor}</Typography><ArrowDropDown /></Button><Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}><MenuItem onClick={() => { setAnchor(null); nav('/profile'); }}>Мой профиль</MenuItem><MenuItem onClick={exit}>Выйти</MenuItem></Menu></> : <Button component={RouterLink} to="/about" size="small">О сервисе</Button>}</Toolbar></AppBar>{privateShell ? <Box display="flex" minHeight="calc(100dvh - 64px)">{desktop ? <Box component="nav" sx={{ width: drawerWidth, flexShrink: 0, bgcolor: 'background.paper', borderRight: 1, borderColor: 'divider', position: 'sticky', top: 64, height: 'calc(100dvh - 64px)' }}>{menu}</Box> : <Drawer open={mobile} onClose={() => setMobile(false)} slotProps={{ paper: { sx: { width: drawerWidth, pt: 8 } } }}>{menu}</Drawer>}<Box component="main" minWidth={0} flex={1} p={{ xs: 2, sm: 3, lg: 4 }}><Box maxWidth={1350} mx="auto">{loc.pathname === '/about' ? <Outlet /> : profile.isPending ? <Loading /> : profile.isError ? <Failure error={profile.error} retry={() => void profile.refetch()}/> : <Outlet />}</Box></Box></Box> : <Box component="main" sx={loc.pathname === '/about' ? { maxWidth: 1100, mx: 'auto', p: { xs: 2, md: 4 } } : {}}><Outlet /></Box>}</>; }
+const Login = lazy(() => import('./auth').then(m => ({ default: m.Login })));
+const Register = lazy(() => import('./auth').then(m => ({ default: m.Register })));
+const Home = lazy(() => import('./pages/Home').then(m => ({ default: m.Home })));
+const Friends = lazy(() => import('./pages/Friends').then(m => ({ default: m.Friends })));
+const RequestsPage = lazy(() => import('./pages/RequestsPage').then(m => ({ default: m.RequestsPage })));
+const Referrals = lazy(() => import('./pages/Referrals').then(m => ({ default: m.Referrals })));
+const ProfilePage = lazy(() => import('./pages/ProfilePage').then(m => ({ default: m.ProfilePage })));
+const About = lazy(() => import('./about').then(m => ({ default: m.About })));
+function ScrollReset() {
+    const { pathname } = useLocation();
+    useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+    return null;
+}
 function Protected() { return useSession().actor ? <Outlet /> : <Navigate to="/login" replace/>; }
 function LoginRoute() { return useSession().actor ? <Navigate to="/" replace/> : <Login />; }
-export default function App() { return <Routes><Route element={<Shell />}><Route path="login" element={<LoginRoute />}/><Route path="register" element={<Register />}/><Route path="join" element={<Register />}/><Route path="about" element={<About />}/><Route element={<Protected />}><Route index element={<Home />}/><Route path="friends" element={<Friends />}/><Route path="requests" element={<RequestsPage />}/><Route path="referrals" element={<Referrals />}/><Route path="profile" element={<ProfilePage />}/></Route><Route path="*" element={<Navigate to="/" replace/>}/></Route></Routes>; }
+export default function App() {
+    return <>
+        <ScrollReset />
+        <Routes>
+
+            <Route element={<Shell />}>
+
+                <Route path="login" element={<LoginRoute />}/>
+
+                <Route path="register" element={<Register />}/>
+
+                <Route path="join" element={<Register />}/>
+
+                <Route path="about" element={<About />}/>
+
+                <Route element={<Protected />}>
+
+                    <Route index element={<Home />}/>
+
+                    <Route path="friends" element={<Friends />}/>
+
+                    <Route path="requests" element={<RequestsPage />}/>
+
+                    <Route path="referrals" element={<Referrals />}/>
+
+                    <Route path="profile" element={<ProfilePage />}/>
+
+                </Route>
+
+                <Route path="*" element={<Navigate to="/" replace/>}/>
+
+            </Route>
+
+        </Routes>
+    </>;
+}

@@ -190,10 +190,10 @@ CI и Release настроены на полный прогон тестов с 
 
 | Workflow | Запуск | Назначение |
 |---|---|---|
-| `ci.yml` | Push, Pull Request | Сборка дистрибутива, все тесты, отчёты Gradle и JaCoCo, публикация артефакта `ci-reports` |
+| `ci.yml` | Push, Pull Request | Сборка дистрибутива, тесты backend, Vitest, контроль размера frontend, Playwright (Chromium на изолированном Docker Compose-стенде); отчёты в `ci-reports` |
 | `code-analysis.yml` | Вручную | Компиляция Java-кода и статический анализ GitHub CodeQL; результаты в Code scanning alerts |
 | `security-scan.yml` | Вручную | OWASP Dependency-Check: рабочие и тестовые JAR, отчёты HTML и JSON, артефакт `security-reports` |
-| `release.yml` | Вручную | Сборка и тестирование, создание образов backend и frontend, запуск с PostgreSQL, HTTP-проверки через Nginx, публикация проверенных образов в GHCR; отчёты и дистрибутив в `release-reports` |
+| `release.yml` | Вручную | Сборка и тестирование, npm audit, контроль размера frontend, создание образов backend и frontend, запуск с PostgreSQL, HTTP-проверки через Nginx, Playwright (Chromium, Firefox, WebKit, Android/iPhone, эмуляция слабого устройства); публикация проверенных образов в GHCR, отчёты и дистрибутив в `release-reports` |
 
 Security Scan запускается отдельно от CI и Release. База NVD загружается через зеркало Dependency-Check и кэшируется в GitHub Actions. Порог ошибки — CVSS 7.0. Сканирование выполнено, отчёты HTML и JSON сформированы. Разбор находок и ошибка подключения Central Analyzer к Maven Central рассматриваются отдельно.
 
@@ -335,7 +335,17 @@ npx playwright install chromium # для CI/Linux; на Windows с устано�
 npm run test:e2e
 ```
 
-Набор Playwright включает 22 сценария: регистрацию, дружеские связи, реферальные приглашения, поиск по спискам, пагинацию, переключение аккаунтов, обработку ошибок, диагностику и оформление. На Windows по умолчанию используется установленный Chrome; в CI — Chromium Playwright. Параметр `E2E_BROWSER_CHANNEL` позволяет выбрать установленный браузер.
+Основной набор Playwright включает 35 сценариев: регистрацию, дружеские связи, реферальные приглашения, поиск по спискам, пагинацию, переключение аккаунтов, обработку ошибок, диагностику, оформление, адаптивность и совместимость. Vitest включает 42 теста. На Windows по умолчанию используется установленный Chrome; в CI — Chromium Playwright. Параметр `E2E_BROWSER_CHANNEL` позволяет выбрать установленный браузер.
+
+Дополнительные проверки frontend (в отдельном терминале):
+
+```powershell
+npx playwright install firefox webkit chromium
+npm run test:e2e:matrix
+npm run test:e2e:perf
+```
+
+Матрица выполняет четыре сценария совместимости на Firefox, WebKit и мобильных эмуляциях Android/iPhone. Проверка производительности формирует отчёт о замедленной сети, CPU и использовании JavaScript; она не заменяет измерения на физических устройствах. Визуальная регрессия (`npm run test:e2e:visual`) выполняется отдельно после формирования и проверки эталонных скриншотов. Отчёт о размере сборки формируется в `frontend/dist/.vite/bundle-report.json`.
 
 Playwright выполняет реальные запросы к локальному backend и создаёт уникальных демонстрационных пользователей. Используйте отдельную тестовую базу или локальный стенд; не направляйте тесты на общий AWS-сервер. `E2E_BASE_URL` позволяет проверить контейнерный запуск (`http://localhost:8082`).
 
