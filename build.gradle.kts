@@ -1,3 +1,5 @@
+import java.time.Instant
+
 plugins {
     application
     jacoco
@@ -57,16 +59,18 @@ dependencies {
 jacoco { toolVersion = "0.8.16" }
 
 val applicationVersion = project.version.toString()
+val buildCommit = providers.environmentVariable("GITHUB_SHA").orElse(providers.environmentVariable("BUILD_COMMIT")).orElse("unknown")
 val buildInfoDirectory = layout.buildDirectory.dir("generated/build-info")
 // The same version is consumed by the HTTP diagnostics, OpenAPI and release tags.
 val generateBuildInfo = tasks.register("generateBuildInfo") {
     inputs.file(rootProject.file("VERSION"))
     inputs.property("swaggerVersion", swaggerVersion)
+    inputs.property("buildCommit", buildCommit)
     outputs.dir(buildInfoDirectory)
     doLast {
         val file = buildInfoDirectory.get().file("META-INF/build-info.properties").asFile
         file.parentFile.mkdirs()
-        file.writeText("build.name=connecthub\nbuild.version=$applicationVersion\nbuild.swagger.version=$swaggerVersion\n")
+        file.writeText("build.name=connecthub\nbuild.version=$applicationVersion\nbuild.swagger.version=$swaggerVersion\nbuild.commit=${buildCommit.get()}\nbuild.time=${Instant.now()}\n")
     }
 }
 sourceSets.main { resources.srcDir(generateBuildInfo) }

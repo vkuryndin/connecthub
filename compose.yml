@@ -1,7 +1,9 @@
 name: connecthub-local
 services:
   frontend:
-    build: ./frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
     image: connecthub-frontend:local
     depends_on:
       app:
@@ -20,6 +22,7 @@ services:
     image: connecthub:local
 
     environment:
+      APP_DIAGNOSTICS_ENABLED: ${APP_DIAGNOSTICS_ENABLED:-true}
       APP_ENV: ${APP_ENV:-docker}
       DB_URL: jdbc:postgresql://db:5432/connecthub
       DB_USERNAME: ${DB_USERNAME:-appuser}

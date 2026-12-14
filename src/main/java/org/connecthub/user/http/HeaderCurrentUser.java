@@ -18,11 +18,21 @@ public final class HeaderCurrentUser implements CurrentUser {
     @Override
     public String requireId(Context ctx) {
         // Заголовок имитирует личность пользователя в учебном прототипе, но не аутентифицирует его.
-        String userId = ctx.header("X-User-Id");
-        if (!IdentifierRules.valid(userId) || !users.exists(userId)) {
-            throw new UnauthorizedResponse("Передайте ID зарегистрированного пользователя в заголовке X-User-Id.");
+        String userId = requireHeader(ctx);
+        if (!users.exists(userId)) {
+            throw unauthorized();
         }
         // Права на конкретную заявку или дружескую связь проверяет бизнес-сервис.
         return userId;
+    }
+    // The profile endpoint retrieves the user itself and can avoid a separate existence query.
+    static String requireHeader(Context ctx) {
+        String userId = ctx.header("X-User-Id");
+        if (!IdentifierRules.valid(userId)) throw unauthorized();
+        return userId;
+    }
+
+    static UnauthorizedResponse unauthorized() {
+        return new UnauthorizedResponse("Передайте ID зарегистрированного пользователя в заголовке X-User-Id.");
     }
 }

@@ -23,8 +23,11 @@ public final class UserModule implements ApplicationModule {
 
     @Override
     public void registerRoutes(JavalinConfig config, TransactionManager transactions, RequestValidator validator) {
-        var handler = new UserHandler(users.accounts(transactions), validator);
+        var handler = new UserHandler(users.accounts(transactions), validator, users.currentUser(transactions));
         config.routes.post("/api/users", handler::register);
+        config.routes.post("/api/login", handler::login);
+        config.routes.get("/api/me", handler::profile);
+        config.routes.get("/api/users/search", handler::search);
     }
 
     @Override

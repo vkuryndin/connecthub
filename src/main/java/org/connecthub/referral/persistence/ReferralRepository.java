@@ -1,5 +1,8 @@
 package org.connecthub.referral.persistence;
 
+import org.connecthub.common.Page;
+import org.connecthub.common.PageRequest;
+
 import org.connecthub.user.dto.UserSummary;
 import org.hibernate.Session;
 
@@ -36,5 +39,17 @@ public final class ReferralRepository {
                 WHERE u.inviterId = :inviterId
                 ORDER BY u.id
                 """, UserSummary.class).setParameter("inviterId", inviterId).getResultList();
+    }
+
+    public Page<UserSummary> findInvitedUsers(Session session, String inviterId, PageRequest page) {
+        long total = session.createSelectionQuery("select count(u) from UserEntity u where u.inviterId = :id", Long.class)
+                .setParameter("id", inviterId).getSingleResult();
+        if (total <= page.offset()) return page.result(List.of(), total);
+        var items = session.createSelectionQuery("""
+                select new org.connecthub.user.dto.UserSummary(u.id, u.login)
+                from UserEntity u where u.inviterId = :id order by u.id
+                """, UserSummary.class).setParameter("id", inviterId)
+                .setFirstResult(page.offset()).setMaxResults(page.size()).getResultList();
+        return page.result(items, total);
     }
 }

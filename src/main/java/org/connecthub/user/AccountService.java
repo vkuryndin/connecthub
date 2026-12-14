@@ -1,6 +1,8 @@
 package org.connecthub.user;
 
 import org.connecthub.common.TransactionManager;
+import org.connecthub.user.dto.LoginRequest;
+import org.connecthub.user.dto.UserSummary;
 import org.connecthub.user.dto.RegisteredUser;
 import org.connecthub.user.dto.RegistrationRequest;
 import org.connecthub.user.persistence.UserRepository;
@@ -80,6 +82,12 @@ public final class AccountService implements Accounts {
     }
 
     @Override
+    public UserSummary login(LoginRequest request) {
+        return transactions.execute(session -> repository.findByLogin(session, request.login())
+                .orElseThrow(() -> new ServiceFailure(ServiceFailure.Reason.NOT_FOUND, "User not found")));
+    }
+
+    @Override
     public boolean exists(String userId) {
         if (userId == null || userId.isBlank()) {
             return false;
@@ -97,5 +105,20 @@ public final class AccountService implements Accounts {
         }
 
         return code.toString();
+    }
+
+    @Override
+    public org.connecthub.user.dto.UserProfile profile(String actorId) {
+        return transactions.execute(session -> repository.profile(session, actorId)
+                .orElseThrow(() -> new ServiceFailure(ServiceFailure.Reason.NOT_FOUND, "User not found")));
+    }
+
+    @Override
+    public java.util.List<org.connecthub.user.dto.UserSummary> search(String actorId, String query) {
+        if (query == null || query.isBlank() || query.codePointCount(0, query.length()) > 255
+                || !query.matches(org.connecthub.common.IdentifierRules.SAFE_TEXT)) {
+            throw new ServiceFailure(ServiceFailure.Reason.INVALID_INPUT, "Enter a valid login or ID");
+        }
+        return transactions.execute(session -> repository.search(session, actorId, query));
     }
 }

@@ -43,7 +43,7 @@ class ApplicationConfigTest {
     @Test
     void diagnosticDefaultsAndExplicitOverrides() {
         assertTrue(ApplicationConfig.fromEnvironment(Map.of("DB_PASSWORD", PASSWORD)).diagnosticsEnabled());
-        assertFalse(ApplicationConfig.fromEnvironment(Map.of("DB_PASSWORD", PASSWORD, "APP_ENV", "aws")).diagnosticsEnabled());
+        assertTrue(ApplicationConfig.fromEnvironment(Map.of("DB_PASSWORD", PASSWORD, "APP_ENV", "aws")).diagnosticsEnabled());
         assertFalse(ApplicationConfig.fromEnvironment(Map.of("DB_PASSWORD", PASSWORD, "APP_DIAGNOSTICS_ENABLED", "false")).diagnosticsEnabled());
         assertTrue(ApplicationConfig.fromEnvironment(Map.of("DB_PASSWORD", PASSWORD, "APP_ENV", "aws", "APP_DIAGNOSTICS_ENABLED", "true")).diagnosticsEnabled());
         assertThrows(IllegalArgumentException.class, () -> ApplicationConfig.fromEnvironment(Map.of("DB_PASSWORD", PASSWORD, "APP_DIAGNOSTICS_ENABLED", "yes")));

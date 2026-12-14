@@ -41,12 +41,13 @@ Accept: application/json
         client.assert(details.application === "connecthub");
         client.assert(/^\d+\.\d+\.\d+$/.test(details.version), "Invalid application version");
         client.assert(!!details.runtime.environment);
-        client.assert(!!details.runtime.hostname);
+        client.assert(!Object.hasOwn(details.runtime, "hostname") && !Object.hasOwn(details.runtime, "ipAddresses"));
+        client.assert(details.runtime.uptimeMs >= 0);
         client.assert(!!details.runtime.javaVersion);
-        client.assert(details.database.name === "connecthub");
+        client.assert(details.database.status === "UP");
         client.assert(details.database.version.startsWith("19."));
-        client.assert(!!details.database.server_address);
-        client.assert(details.database.server_port === 5432);
+        client.assert(!Object.hasOwn(details.database, "server_address") && !Object.hasOwn(details.database, "server_port") && !Object.hasOwn(details.database, "client_address"));
+        client.assert(details.database.latencyMs >= 0 && details.database.schemaVersion === "4");
     });
 %}
 
@@ -115,6 +116,7 @@ Accept: application/json
     client.test("Swagger содержит все обязательные операции", function () {
         const paths = response.body.paths;
         client.assert(paths["/api/users"].post.security.length === 0);
+        client.assert(paths["/api/login"].post.security.length === 0);
         client.assert(!!paths["/api/me/referral-code"].get);
         client.assert(!!paths["/api/me/referrals"].get);
         client.assert(!!paths["/api/friend-requests"].post);
@@ -1220,4 +1222,110 @@ Content-Type: application/json
     client.test("413 — Превышение размера тела", function () {
         client.assert(response.status === 413);
     });
+%}
+
+
+### Frontend — вход по логину без X-User-Id
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{"login":"user1"}
+
+> {%
+    client.test("Login by exact login", function () {
+        client.assert(response.status === 200 && response.body.id === "U1" && response.body.login === "user1");
+    });
+%}
+
+### Frontend — неизвестный логин
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{"login":"not_found_{{$uuid}}"}
+
+> {%
+    client.test("Unknown login", function () {
+        client.assert(response.status === 404);
+    });
+%}
+
+### Frontend — недопустимый логин
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{"login":"   "}
+
+> {%
+    client.test("Invalid login", function () {
+        client.assert(response.status === 400);
+    });
+%}
+
+### Frontend — текущий пользователь
+GET {{baseUrl}}/api/me
+X-User-Id: U1
+
+> {%
+    client.test("Profile", function () {
+        client.assert(response.status === 200 && response.body.id === "U1" && response.body.login === "user1");
+    });
+%}
+
+### Frontend — точный поиск
+GET {{baseUrl}}/api/users/search?q=user2
+X-User-Id: U1
+
+> {%
+    client.test("Exact search", function () {
+        client.assert(response.status === 200 && response.body.length === 1 && response.body[0].id === "U2");
+    });
+%}
+
+### Frontend — пагинация друзей
+GET {{baseUrl}}/api/me/friends?page=0&size=10
+X-User-Id: U1
+
+> {%
+    client.test("Friends page", function () {
+        client.assert(response.status === 200 && response.body.page === 0 && response.body.size === 10);
+        client.assert(Array.isArray(response.body.items) && response.body.items.length <= 10 && response.body.total >= response.body.items.length);
+    });
+%}
+
+### Frontend — пагинация входящих заявок
+GET {{baseUrl}}/api/me/friend-requests/incoming?page=0&size=10
+X-User-Id: U1
+
+> {%
+    client.test("Incoming page", function () {
+        client.assert(response.status === 200 && response.body.items.every(r => r.status === "pending" && typeof r.senderLogin === "string"));
+    });
+%}
+
+### Frontend — фильтр исходящих заявок
+GET {{baseUrl}}/api/me/friend-requests/outgoing?page=0&size=10&status=pending
+X-User-Id: U1
+
+> {%
+    client.test("Outgoing page", function () {
+        client.assert(response.status === 200 && response.body.items.every(r => r.status === "pending" && typeof r.recipientLogin === "string"));
+    });
+%}
+
+### Frontend — пагинация приглашённых
+GET {{baseUrl}}/api/me/referrals?page=0&size=10
+X-User-Id: U1
+
+> {%
+    client.test("Referral page", function () {
+        client.assert(response.status === 200 && response.body.items.length <= 10 && response.body.total >= response.body.items.length);
+    });
+%}
+
+### Frontend — неверный размер страницы
+GET {{baseUrl}}/api/me/friends?size=101
+X-User-Id: U1
+
+> {%
+    client.test("Invalid size", function () { client.assert(response.status === 400); });
 %}

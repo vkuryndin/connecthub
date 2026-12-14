@@ -41,13 +41,17 @@ public final class FriendshipHandler {
     // GET /api/me/friend-requests/incoming
     public void incoming(Context ctx) {
         String actorId = currentUser.requireId(ctx);
-        ctx.json(requests.incoming(actorId));
+        var page = org.connecthub.common.PageRequest.parse(ctx.queryParam("page"), ctx.queryParam("size"));
+        ctx.json(page == null ? requests.incoming(actorId) : requests.incoming(actorId, page));
     }
 
     // GET /api/me/friend-requests/outgoing
     public void outgoing(Context ctx) {
         String actorId = currentUser.requireId(ctx);
-        ctx.json(requests.outgoing(actorId));
+        var page = org.connecthub.common.PageRequest.parse(ctx.queryParam("page"), ctx.queryParam("size"));
+        String status = ctx.queryParam("status");
+        if (page == null && status != null) page = new org.connecthub.common.PageRequest(0, 20);
+        ctx.json(page == null ? requests.outgoing(actorId) : requests.outgoing(actorId, page, status));
     }
 
     // POST /api/friend-requests/{requestId}/accept
@@ -75,7 +79,8 @@ public final class FriendshipHandler {
     // GET /api/me/friends
     public void friends(Context ctx) {
         String actorId = currentUser.requireId(ctx);
-        ctx.json(friendships.friends(actorId));
+        var page = org.connecthub.common.PageRequest.parse(ctx.queryParam("page"), ctx.queryParam("size"));
+        ctx.json(page == null ? friendships.friends(actorId) : friendships.friends(actorId, page));
     }
 
     // DELETE /api/me/friends/{friendId}

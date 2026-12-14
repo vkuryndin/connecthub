@@ -222,13 +222,19 @@ class PostgreSqlIntegrationTest {
         assertEquals(BuildInfo.load().version(), details.getString("version"));
         var runtime = details.getJSONObject("runtime");
         assertEquals("test", runtime.getString("environment"));
-        assertFalse(runtime.getString("hostname").isBlank());
-        assertTrue(runtime.has("ipAddresses"));
+        assertFalse(runtime.has("hostname"));
+        assertFalse(runtime.has("ipAddresses"));
+        assertTrue(runtime.getLong("uptimeMs") >= 0);
+        assertTrue(runtime.getInt("threads") > 0);
         var db = details.getJSONObject("database");
-        assertEquals(query("SELECT current_database()"), db.getString("name"));
+        assertEquals("UP", db.getString("status"));
+        assertFalse(db.has("name"));
         assertTrue(db.getString("version").startsWith("19."));
-        assertFalse(db.getString("server_address").isBlank());
-        assertEquals(query("SELECT inet_server_port()"), db.getInt("server_port"));
+        assertFalse(db.has("server_address"));
+        assertFalse(db.has("server_port"));
+        assertFalse(db.has("client_address"));
+        assertTrue(db.getLong("latencyMs") >= 0);
+        assertFalse(db.getString("schemaVersion").isBlank());
         assertFalse(body.toString().contains(database.settings().databasePassword()));
     }
 

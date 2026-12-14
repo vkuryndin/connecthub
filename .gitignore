@@ -51,3 +51,10 @@ bin/
 # Локальные материалы хакатона
 /input/
 /inputs/
+
+# Frontend generated files
+/frontend/node_modules/
+/frontend/dist/
+/frontend/playwright-report/
+/frontend/test-results/
+/frontend/.vite/

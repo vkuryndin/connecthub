@@ -15,16 +15,20 @@ public final class DatabaseConfig implements AutoCloseable {
     private final HikariDataSource dataSource;
     private final SessionFactory sessionFactory;
     private final TransactionManager transactions;
+    private final String schemaVersion;
 
     public DatabaseConfig(ApplicationConfig config, List<Class<?>> entities) {
         // В деталях ошибок PostgreSQL могут быть логин и реферальный код.
         var jdbcProperties = Map.of("logServerErrorDetail", "false");
         // Flyway использует свои соединения без тайм-аутов рабочего пула.
-        Flyway.configure()
+        var flyway = Flyway.configure()
                 .jdbcProperties(jdbcProperties)
                 .dataSource(config.databaseUrl(), config.databaseUsername(), config.databasePassword())
                 .locations(config.migrationLocations().toArray(String[]::new))
-                .load().migrate();
+                 .load();
+        flyway.migrate();
+        var current = flyway.info().current();
+        schemaVersion = current == null || current.getVersion() == null ? "unknown" : current.getVersion().getVersion();
 
         HikariConfig pool = new HikariConfig();
         pool.setJdbcUrl(config.databaseUrl());
@@ -62,6 +66,8 @@ public final class DatabaseConfig implements AutoCloseable {
             throw ex;
         }
     }
+
+    public String schemaVersion() { return schemaVersion; }
 
     public HikariDataSource dataSource() {
         return dataSource;

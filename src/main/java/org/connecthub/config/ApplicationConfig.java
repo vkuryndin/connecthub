@@ -35,7 +35,7 @@ public record ApplicationConfig(String databaseUrl, String databaseUsername,
     }
 
     private static boolean defaultDiagnostics(String environment) {
-        return "local".equals(environment) || "test".equals(environment) || "ci".equals(environment);
+        return true;
     }
 
     private static boolean diagnostics(Map<String, String> env, String environment) {

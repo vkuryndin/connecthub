@@ -18,6 +18,7 @@ services:
     image: ${CONNECTHUB_IMAGE:-ghcr.io/vkuryndin/connecthub:latest}
 
     environment:
+      APP_DIAGNOSTICS_ENABLED: ${APP_DIAGNOSTICS_ENABLED:-true}
       APP_ENV: ${APP_ENV:-aws}
       DB_URL: jdbc:postgresql://db:5432/connecthub
       DB_USERNAME: ${DB_USERNAME:-appuser}

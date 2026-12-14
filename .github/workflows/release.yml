@@ -31,6 +31,19 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon clean build jacocoTestReport
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Test and audit frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm audit --audit-level=low
+          npm test
+          npm run build
+          npx playwright install --with-deps chromium
       - name: Build Docker images
         shell: bash
         run: |
@@ -50,7 +63,7 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$version" \
-            -t "$frontend_tag" ./frontend
+            -f frontend/Dockerfile -t "$frontend_tag" .
           echo "CONNECTHUB_FRONTEND_IMAGE=$frontend_tag" >> "$GITHUB_ENV"
           echo "FRONTEND_IMAGE_NAME=$frontend_image" >> "$GITHUB_ENV"
           echo "CONNECTHUB_IMAGE=$tag" >> "$GITHUB_ENV"
@@ -82,11 +95,13 @@ jobs:
           assert details["version"] == os.environ["APP_VERSION"]
           runtime = details["runtime"]
           assert runtime["environment"] == "ci"
-          assert runtime["hostname"] and runtime["ipAddresses"]
+          assert "hostname" not in runtime and "ipAddresses" not in runtime
+          assert runtime["uptimeMs"] >= 0 and runtime["threads"] > 0
           db = details["database"]
-          assert db["name"] == "connecthub"
+          assert db["status"] == "UP" and "name" not in db
           assert db["version"].startswith("19.")
-          assert db["server_address"] and db["server_port"] == 5432
+          assert not {"server_address", "server_port", "client_address"}.intersection(db)
+          assert db["schemaVersion"] == "4" and db["latencyMs"] >= 0
           print(json.dumps(body, indent=2))'
           for route in /swagger-ui/index.html /swagger-ui/swagger-ui-bundle.js /swagger-ui/swagger-ui.css /favicon.svg; do
             curl -fsS --max-time 15 "$base$route" -o /dev/null
@@ -96,7 +111,16 @@ jobs:
           for route in /actuator/health/liveness /actuator/health/readiness; do
             curl -fsS --max-time 10 "$base$route" | python3 -c 'import json, sys; assert json.load(sys.stdin)["status"] == "UP"'
           done
+          for route in /login /register /join /friends /requests /referrals /profile /about; do
+            curl -fsS --max-time 10 "$base$route" | grep -Fq '<title>ConnectHub</title>'
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/not-a-route")" = 404
           echo 'ConnectHub frontend and backend smoke checks passed'
+      - name: Frontend end-to-end tests
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:18080
+        run: npm run test:e2e
       - name: Container logs on failure
         if: failure() && env.CONNECTHUB_IMAGE != ''
         run: docker compose -p connecthub-smoke -f compose.aws.yml logs --tail=200
@@ -127,6 +151,8 @@ jobs:
         with:
           name: release-reports
           path: |
+            frontend/playwright-report/
+            frontend/test-results/
             build/reports/
             build/test-results/
             build/libs/connecthub.jar
