@@ -66,14 +66,16 @@ class ConnectHubAcceptanceTest {
     }
 
     @Test
-    void appliesLookupIndexesAndTransactionLocalTimeouts() throws Exception {
+    void appliesLookupIndexesAndPooledConnectionTimeouts() throws Exception {
         assertCount(4, """
                 SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema()
                 AND indexname IN ('idx_users_inviter_id', 'idx_friend_requests_recipient_pending',
                     'idx_friend_requests_sender_id', 'idx_friendships_user_high_id')
                 """);
-        app.database().transactions().execute(session -> {
-            session.doWork(connection -> {
+        // Держим оба соединения одновременно, чтобы проверить разные сессии PostgreSQL.
+        try (var first = app.database().dataSource().getConnection();
+             var second = app.database().dataSource().getConnection()) {
+            for (var connection : java.util.List.of(first, second)) {
                 try (var statement = connection.createStatement(); var rows = statement.executeQuery("""
                         SELECT current_setting('statement_timeout'), current_setting('lock_timeout'),
                                current_setting('idle_in_transaction_session_timeout')
@@ -83,9 +85,8 @@ class ConnectHubAcceptanceTest {
                     assertEquals("5s", rows.getString(2));
                     assertEquals("15s", rows.getString(3));
                 }
-            });
-            return null;
-        });
+            }
+        }
     }
 
     @Test

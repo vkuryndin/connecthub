@@ -8,6 +8,7 @@ import org.hibernate.cfg.Configuration;
 import org.connecthub.common.TransactionManager;
 
 import java.util.List;
+import java.util.Map;
 
 /** Owns the shared connection pool and Hibernate SessionFactory. */
 public final class DatabaseConfig implements AutoCloseable {
@@ -16,12 +17,26 @@ public final class DatabaseConfig implements AutoCloseable {
     private final TransactionManager transactions;
 
     public DatabaseConfig(ApplicationConfig config, List<Class<?>> entities) {
+        // В деталях ошибок PostgreSQL могут быть логин и реферальный код.
+        var jdbcProperties = Map.of("logServerErrorDetail", "false");
+        // Flyway использует свои соединения без тайм-аутов рабочего пула.
+        Flyway.configure()
+                .jdbcProperties(jdbcProperties)
+                .dataSource(config.databaseUrl(), config.databaseUsername(), config.databasePassword())
+                .locations(config.migrationLocations().toArray(String[]::new))
+                .load().migrate();
+
         HikariConfig pool = new HikariConfig();
         pool.setJdbcUrl(config.databaseUrl());
         pool.setUsername(config.databaseUsername());
         pool.setPassword(config.databasePassword());
-        // В деталях ошибок PostgreSQL могут быть логин и реферальный код. Для обработки конфликта хватает имени ограничения.
-        pool.addDataSourceProperty("logServerErrorDetail", "false");
+        jdbcProperties.forEach(pool::addDataSourceProperty);
+        // HikariCP выполняет эти команды один раз при создании физического соединения.
+        pool.setConnectionInitSql("""
+                SET statement_timeout = '10s';
+                SET lock_timeout = '5s';
+                SET idle_in_transaction_session_timeout = '15s';
+                """);
         pool.setPoolName("connecthub");
         pool.setMaximumPoolSize(10);
         pool.setMinimumIdle(1);
@@ -29,10 +44,6 @@ public final class DatabaseConfig implements AutoCloseable {
         pool.setValidationTimeout(2000);
         dataSource = new HikariDataSource(pool);
         try {
-            // Migrate first, then validate the mapped schema before accepting HTTP traffic.
-            Flyway.configure().dataSource(dataSource)
-                    .locations(config.migrationLocations().toArray(String[]::new))
-                    .load().migrate();
             Configuration hibernate = new Configuration();
             hibernate.getProperties().put("hibernate.connection.datasource", dataSource);
             hibernate.setProperty("hibernate.hbm2ddl.auto", "validate");

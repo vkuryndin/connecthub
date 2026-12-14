@@ -20,10 +20,10 @@ class TransactionManagerTest {
             assertSame(session, current);
             return "result";
         };
-        when(factory.fromTransaction(any())).thenAnswer(invocation -> invocation.<Function<Session, String>>getArgument(0).apply(session));
+        when(factory.fromTransaction(work)).thenAnswer(invocation -> work.apply(session));
         assertEquals("result", new TransactionManager(factory).execute(work));
-        verify(factory).fromTransaction(any());
-        verify(session).doWork(any());
+        verify(factory).fromTransaction(work);
+        verifyNoInteractions(session);
         verifyNoMoreInteractions(factory);
     }
 
@@ -32,7 +32,7 @@ class TransactionManagerTest {
         var factory = mock(SessionFactory.class);
         Function<Session, String> work = session -> "result";
         var failure = new IllegalStateException("database failure");
-        when(factory.fromTransaction(any())).thenThrow(failure);
+        when(factory.fromTransaction(work)).thenThrow(failure);
         assertSame(failure, assertThrows(IllegalStateException.class,
                 () -> new TransactionManager(factory).execute(work)));
     }
