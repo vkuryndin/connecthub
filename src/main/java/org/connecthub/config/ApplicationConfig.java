@@ -8,7 +8,7 @@ import java.util.Map;
 /** Runtime settings shared by local, test and container deployments. */
 public record ApplicationConfig(String databaseUrl, String databaseUsername,
                                 String databasePassword, String environment,
-                                int port, List<String> migrationLocations) {
+                                int port, List<String> migrationLocations, boolean diagnosticsEnabled) {
     public ApplicationConfig {
         if (databaseUrl == null || !databaseUrl.startsWith("jdbc:postgresql:")) {
             throw new IllegalArgumentException("Invalid DB_URL");
@@ -28,6 +28,24 @@ public record ApplicationConfig(String databaseUrl, String databaseUsername,
         migrationLocations = List.copyOf(migrationLocations);
     }
 
+    public ApplicationConfig(String databaseUrl, String databaseUsername, String databasePassword,
+                             String environment, int port, List<String> migrationLocations) {
+        this(databaseUrl, databaseUsername, databasePassword, environment, port, migrationLocations,
+                defaultDiagnostics(environment));
+    }
+
+    private static boolean defaultDiagnostics(String environment) {
+        return "local".equals(environment) || "test".equals(environment) || "ci".equals(environment);
+    }
+
+    private static boolean diagnostics(Map<String, String> env, String environment) {
+        String value = env.get("APP_DIAGNOSTICS_ENABLED");
+        if (value == null) return defaultDiagnostics(environment);
+        if ("true".equalsIgnoreCase(value)) return true;
+        if ("false".equalsIgnoreCase(value)) return false;
+        throw new IllegalArgumentException("Invalid APP_DIAGNOSTICS_ENABLED");
+    }
+
     public static ApplicationConfig fromEnvironment() {
         return fromEnvironment(System.getenv());
     }
@@ -40,12 +58,13 @@ public record ApplicationConfig(String databaseUrl, String databaseUsername,
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Invalid SERVER_PORT", ex);
         }
+        String environment = env.getOrDefault("APP_ENV", "local");
         return new ApplicationConfig(
                 env.getOrDefault("DB_URL", "jdbc:postgresql://localhost:5432/connecthub"),
                 env.getOrDefault("DB_USERNAME", "appuser"),
-                env.get("DB_PASSWORD"), env.getOrDefault("APP_ENV", "local"),
+                env.get("DB_PASSWORD"), environment,
                 port,
-                List.of("classpath:db/migration"));
+                List.of("classpath:db/migration"), diagnostics(env, environment));
     }
 
     // The record contains credentials; keep its diagnostic representation deliberately limited.

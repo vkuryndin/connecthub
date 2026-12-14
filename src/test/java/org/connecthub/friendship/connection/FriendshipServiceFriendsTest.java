@@ -5,7 +5,9 @@ import org.connecthub.common.TransactionManager;
 import org.connecthub.config.DatabaseConfig;
 import org.connecthub.friendship.connection.persistence.FriendshipEntity;
 import org.connecthub.friendship.connection.persistence.FriendshipRepository;
-import org.connecthub.friendship.request.FriendRequestStatus;
+import org.connecthub.friendship.FriendRequestStatus;
+import org.connecthub.friendship.request.RequestService;
+import org.connecthub.friendship.request.persistence.RequestRepository;
 import org.connecthub.friendship.request.persistence.FriendRequestEntity;
 import org.connecthub.user.dto.UserSummary;
 import org.connecthub.user.persistence.UserEntity;
@@ -107,7 +109,7 @@ class FriendshipServiceFriendsTest {
 
         // When — участник повторяет удаление и снова принимает старую заявку.
         service.remove(actorId, friendId);
-        service.accept(actorId, requestId);
+        new RequestService(transactions, new RequestRepository(), new FriendshipRepository()).accept(actorId, requestId);
 
         // Then — дружба не восстановлена, заявка и приглашение сохранены.
         assertTrue(service.friends(actorId).isEmpty());

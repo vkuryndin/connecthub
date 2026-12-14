@@ -10,6 +10,7 @@ import org.connecthub.config.RequestValidator;
 import org.connecthub.friendship.connection.Friendships;
 import org.connecthub.friendship.dto.FriendRequestInput;
 import org.connecthub.friendship.dto.IncomingRequest;
+import org.connecthub.friendship.dto.OutgoingRequest;
 import org.connecthub.friendship.dto.SentRequest;
 import org.connecthub.friendship.http.FriendshipHandler;
 import org.connecthub.friendship.request.Requests;
@@ -67,6 +68,8 @@ class Task04HttpTest {
         REGISTER("POST", "/api/users", "{\"login\":\"user6\"}"),
         SEND("POST", "/api/friend-requests", "{\"recipientId\":\"U3\"}"),
         INCOMING("GET", "/api/me/friend-requests/incoming", null),
+        OUTGOING("GET", "/api/me/friend-requests/outgoing", null),
+        CANCEL("POST", "/api/friend-requests/request-42/cancel", null),
         ACCEPT("POST", "/api/friend-requests/request-42/accept", null),
         REJECT("POST", "/api/friend-requests/request-42/reject", null),
         FRIENDS("GET", "/api/me/friends", null),
@@ -157,7 +160,7 @@ class Task04HttpTest {
     }
 
     private static Stream<String> invalidLogins() {
-        return Stream.of("   ", "\t\n", "\u00a0", "a".repeat(256), "a".repeat(4096));
+        return Stream.of("   ", "\t\n", "\u00a0", "a".repeat(256), "a".repeat(4096), "a\0b", "a\u0085b", "a\u007fb");
     }
 
     @Test
@@ -208,21 +211,52 @@ class Task04HttpTest {
     @Test
     void acceptsRequestAndReturnsAccepted() throws Exception {
         assertObject(call(Route.ACCEPT, "U2"), "{\"status\":\"accepted\"}");
-        var order = inOrder(USERS, FRIENDSHIPS);
+        var order = inOrder(USERS, REQUESTS);
         order.verify(USERS).exists("U2");
-        order.verify(FRIENDSHIPS).accept("U2", "request-42");
-        verifyNoMoreInteractions(USERS, FRIENDSHIPS);
-        verifyNoInteractions(ACCOUNTS, REQUESTS);
+        order.verify(REQUESTS).accept("U2", "request-42");
+        verifyNoMoreInteractions(USERS, REQUESTS);
+        verifyNoInteractions(ACCOUNTS, FRIENDSHIPS);
     }
 
     @Test
     void rejectsRequestAndReturnsRejected() throws Exception {
         assertObject(call(Route.REJECT, "U2"), "{\"status\":\"rejected\"}");
-        var order = inOrder(USERS, FRIENDSHIPS);
+        var order = inOrder(USERS, REQUESTS);
         order.verify(USERS).exists("U2");
-        order.verify(FRIENDSHIPS).reject("U2", "request-42");
-        verifyNoMoreInteractions(USERS, FRIENDSHIPS);
-        verifyNoInteractions(ACCOUNTS, REQUESTS);
+        order.verify(REQUESTS).reject("U2", "request-42");
+        verifyNoMoreInteractions(USERS, REQUESTS);
+        verifyNoInteractions(ACCOUNTS, FRIENDSHIPS);
+    }
+
+    @Test
+    void returnsOutgoingRequestsWithExactFields() throws Exception {
+        when(REQUESTS.outgoing("U2")).thenReturn(List.of(new OutgoingRequest("R1", "U3", "cancelled")));
+        assertArray(call(Route.OUTGOING, "U2"), "[{\"id\":\"R1\",\"recipientId\":\"U3\",\"status\":\"cancelled\"}]");
+        var order = inOrder(USERS, REQUESTS);
+        order.verify(USERS).exists("U2");
+        order.verify(REQUESTS).outgoing("U2");
+        verifyNoMoreInteractions(USERS, REQUESTS);
+        verifyNoInteractions(ACCOUNTS, FRIENDSHIPS);
+    }
+
+    @Test
+    void cancelsOwnRequestAndReturnsCancelled() throws Exception {
+        assertObject(call(Route.CANCEL, "U2"), "{\"status\":\"cancelled\"}");
+        var order = inOrder(USERS, REQUESTS);
+        order.verify(USERS).exists("U2");
+        order.verify(REQUESTS).cancel("U2", "request-42");
+        verifyNoMoreInteractions(USERS, REQUESTS);
+        verifyNoInteractions(ACCOUNTS, FRIENDSHIPS);
+    }
+
+    @Test
+    void rejectsMalformedIdsBeforeBusinessOperation() throws Exception {
+        assertProblem(call(Route.SEND, "U2", new JSONObject().put("recipientId", "x".repeat(129)).toString(), "application/json"), 400, "Bad Request");
+        assertProblem(call(Route.SEND, "U2", "{\"recipientId\":\"  \"}", "application/json"), 400, "Bad Request");
+        assertProblem(call(Route.FRIENDS, "x".repeat(129)), 401, "Unauthorized");
+        verifyNoInteractions(ACCOUNTS, REQUESTS, FRIENDSHIPS);
+        verify(USERS, times(2)).exists("U2");
+        verifyNoMoreInteractions(USERS);
     }
 
     @Test
@@ -328,7 +362,8 @@ class Task04HttpTest {
     @CsvSource({"REGISTER,INVALID_INPUT,400,Bad Request", "REGISTER,CONFLICT,409,Conflict",
             "SEND,INVALID_INPUT,400,Bad Request", "SEND,NOT_FOUND,404,Not Found", "SEND,CONFLICT,409,Conflict",
             "ACCEPT,FORBIDDEN,403,Forbidden", "ACCEPT,NOT_FOUND,404,Not Found", "ACCEPT,CONFLICT,409,Conflict",
-            "REJECT,FORBIDDEN,403,Forbidden", "REJECT,NOT_FOUND,404,Not Found", "REJECT,CONFLICT,409,Conflict"})
+            "REJECT,FORBIDDEN,403,Forbidden", "REJECT,NOT_FOUND,404,Not Found", "REJECT,CONFLICT,409,Conflict",
+            "CANCEL,FORBIDDEN,403,Forbidden", "CANCEL,NOT_FOUND,404,Not Found", "CANCEL,CONFLICT,409,Conflict"})
     void preservesServiceFailureStatusAndDetail(Route route, ServiceFailure.Reason reason, int status, String title) throws Exception {
         String detail = "Ожидаемый отказ операции";
         stubFailure(route, new ServiceFailure(reason, detail));
@@ -342,6 +377,15 @@ class Task04HttpTest {
         var problem = assertProblem(call(route, "U2"), 500, "Internal Server Error");
         assertEquals("Internal Server Error", problem.getString("detail"));
         assertFalse(problem.toString().contains("private diagnostic details"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"57014", "55P03"})
+    void databaseTimeoutReturnsNeutral503(String sqlState) throws Exception {
+        when(USERS.exists("U2")).thenThrow(new IllegalStateException(new java.sql.SQLException("private SQL", sqlState)));
+        var problem = assertProblem(call(Route.FRIENDS, "U2"), 503, "Service Unavailable");
+        assertEquals("Database temporarily unavailable", problem.getString("detail"));
+        assertFalse(problem.toString().contains("private SQL"));
     }
 
     @Test
@@ -407,8 +451,10 @@ class Task04HttpTest {
             case REGISTER -> when(ACCOUNTS.register(any())).thenThrow(failure);
             case SEND -> when(REQUESTS.send(anyString(), any())).thenThrow(failure);
             case INCOMING -> when(REQUESTS.incoming(anyString())).thenThrow(failure);
-            case ACCEPT -> doThrow(failure).when(FRIENDSHIPS).accept(anyString(), anyString());
-            case REJECT -> doThrow(failure).when(FRIENDSHIPS).reject(anyString(), anyString());
+            case OUTGOING -> when(REQUESTS.outgoing(anyString())).thenThrow(failure);
+            case CANCEL -> doThrow(failure).when(REQUESTS).cancel(anyString(), anyString());
+            case ACCEPT -> doThrow(failure).when(REQUESTS).accept(anyString(), anyString());
+            case REJECT -> doThrow(failure).when(REQUESTS).reject(anyString(), anyString());
             case FRIENDS -> when(FRIENDSHIPS.friends(anyString())).thenThrow(failure);
             case REMOVE -> doThrow(failure).when(FRIENDSHIPS).remove(anyString(), anyString());
         }

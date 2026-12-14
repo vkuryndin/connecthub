@@ -1,6 +1,7 @@
 package org.connecthub.friendship.request;
 
 import org.connecthub.TestDatabase;
+import org.connecthub.friendship.connection.persistence.FriendshipRepository;
 import org.connecthub.common.exception.ServiceFailure;
 import org.connecthub.config.DatabaseConfig;
 import org.connecthub.friendship.connection.persistence.FriendshipEntity;
@@ -38,7 +39,7 @@ class RequestServiceIntegrationTest {
         testDatabase = TestDatabase.open();
         database = new DatabaseConfig(testDatabase.settings(),
                 List.of(UserEntity.class, FriendRequestEntity.class, FriendshipEntity.class));
-        requests = new RequestService(database.transactions(), new RequestRepository());
+        requests = new RequestService(database.transactions(), new RequestRepository(), new FriendshipRepository());
     }
 
     @AfterAll
@@ -61,6 +62,61 @@ class RequestServiceIntegrationTest {
             session.createMutationQuery("delete from FriendshipEntity").executeUpdate();
             return null;
         });
+    }
+
+    @Test
+    void simultaneousAcceptsCreateExactlyOneFriendship() throws Exception {
+        String id = requests.send("U2", new FriendRequestInput("U3")).id();
+        assertEquals(List.of("accepted", "accepted"), decideTogether(id, "accept", "accept"));
+        assertEquals(1L, friendshipCount());
+        assertEquals("accepted", storedRequests().get(0).status());
+    }
+
+    @Test
+    void concurrentAcceptAndRejectHaveOneWinner() throws Exception {
+        assertCompetingDecisions("reject", "rejected");
+    }
+
+    @Test
+    void concurrentAcceptAndCancelHaveOneWinner() throws Exception {
+        assertCompetingDecisions("cancel", "cancelled");
+    }
+
+    private void assertCompetingDecisions(String operation, String finalStatus) throws Exception {
+        String id = requests.send("U2", new FriendRequestInput("U3")).id();
+        var outcomes = decideTogether(id, "accept", operation);
+        assertEquals(1L, outcomes.stream().filter("conflict"::equals).count(), outcomes.toString());
+        String stored = storedRequests().get(0).status();
+        assertTrue(stored.equals("accepted") || stored.equals(finalStatus));
+        assertTrue(outcomes.contains(stored));
+        assertEquals(stored.equals("accepted") ? 1L : 0L, friendshipCount());
+    }
+
+    private List<String> decideTogether(String id, String first, String second) throws Exception {
+        var gate = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var left = executor.submit(() -> decide(gate, first, id));
+            var right = executor.submit(() -> decide(gate, second, id));
+            return List.of(left.get(20, TimeUnit.SECONDS), right.get(20, TimeUnit.SECONDS));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private String decide(CyclicBarrier gate, String action, String id) throws Exception {
+        gate.await(5, TimeUnit.SECONDS);
+        try {
+            return switch (action) {
+                case "accept" -> { requests.accept("U3", id); yield "accepted"; }
+                case "reject" -> { requests.reject("U3", id); yield "rejected"; }
+                case "cancel" -> { requests.cancel("U2", id); yield "cancelled"; }
+                default -> throw new AssertionError(action);
+            };
+        } catch (ServiceFailure failure) {
+            assertEquals(ServiceFailure.Reason.CONFLICT, failure.reason());
+            return "conflict";
+        }
     }
 
     @Test

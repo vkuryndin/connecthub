@@ -41,10 +41,25 @@ public final class GlobalExceptionHandler {
                     ? ex.getMessage() : title(status)));
         });
         config.routes.exception(Exception.class, (ex, ctx) -> {
+            if (databaseTimeout(ex)) {
+                LOG.warn("Database operation timed out");
+                write(ctx, problem(503, "Database temporarily unavailable"));
+                return;
+            }
             // Keep the stack trace in server logs; never send exception details in a 500 response.
             LOG.error("Unhandled request failure", ex);
             write(ctx, problem(500, "Internal Server Error"));
         });
+    }
+
+    private static boolean databaseTimeout(Throwable failure) {
+        // PostgreSQL query cancellation and lock timeout, including Hibernate wrappers.
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql &&
+                    ("57014".equals(sql.getSQLState()) || "55P03".equals(sql.getSQLState()))) return true;
+            if (cause.getCause() == cause) break;
+        }
+        return false;
     }
 
     public static Map<String, Object> validationProblem(List<FieldValidationError> errors) {

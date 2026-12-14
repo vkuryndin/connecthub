@@ -1,21 +1,14 @@
 package org.connecthub.friendship.connection.persistence;
 
-import jakarta.persistence.LockModeType;
-import org.connecthub.friendship.request.persistence.FriendRequestEntity;
 import org.connecthub.user.dto.UserSummary;
 import org.hibernate.Session;
 
 import java.util.List;
-import java.util.Optional;
 
 /** Репозиторий выполняет запросы в сессии Hibernate, которую передал сервис. */
 public final class FriendshipRepository {
-    /**
-     * Ищет заявку по идентификатору и блокирует найденную строку до конца транзакции.
-     */
-    public Optional<FriendRequestEntity> findRequestForDecision(Session session, String requestId) {
-        return Optional.ofNullable(
-                session.find(FriendRequestEntity.class, requestId, LockModeType.PESSIMISTIC_WRITE));
+    public boolean areFriends(Session session, String firstUserId, String secondUserId) {
+        return session.find(FriendshipEntity.class, FriendshipEntity.Key.of(firstUserId, secondUserId)) != null;
     }
 
     /**

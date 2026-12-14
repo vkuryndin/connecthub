@@ -26,6 +26,15 @@ class HeaderCurrentUserTest {
     }
 
     @Test
+    void rejectsOverlongAndControlCharacterIdsWithoutLookup() {
+        for (String id : new String[]{"x".repeat(129), "U1\0", "U1\n"}) {
+            when(context.header("X-User-Id")).thenReturn(id);
+            assertThrows(UnauthorizedResponse.class, () -> currentUser.requireId(context));
+        }
+        verifyNoInteractions(users);
+    }
+
+    @Test
     void rejectsUnknownId() {
         when(context.header("X-User-Id")).thenReturn("unknown");
         assertThrows(UnauthorizedResponse.class, () -> currentUser.requireId(context));

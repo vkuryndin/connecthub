@@ -12,7 +12,13 @@ public class FriendshipEntity {
     @Embeddable
     public record Key(
             @Column(name = "user_low_id") String userLowId,
-            @Column(name = "user_high_id") String userHighId) { }
+            @Column(name = "user_high_id") String userHighId) {
+        /** Generated user IDs are ASCII; this matches PostgreSQL COLLATE "C". */
+        public static Key of(String first, String second) {
+            var pair = org.connecthub.friendship.UserPair.of(first, second);
+            return new Key(pair.low(), pair.high());
+        }
+    }
 
     @EmbeddedId
     private Key id;

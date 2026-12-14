@@ -6,7 +6,9 @@ import org.connecthub.common.exception.ServiceFailure;
 import org.connecthub.config.DatabaseConfig;
 import org.connecthub.friendship.connection.persistence.FriendshipEntity;
 import org.connecthub.friendship.connection.persistence.FriendshipRepository;
-import org.connecthub.friendship.request.FriendRequestStatus;
+import org.connecthub.friendship.FriendRequestStatus;
+import org.connecthub.friendship.request.RequestService;
+import org.connecthub.friendship.request.persistence.RequestRepository;
 import org.connecthub.friendship.request.persistence.FriendRequestEntity;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -19,8 +21,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import java.sql.SQLException;
 import java.util.List;
 
-import static org.connecthub.friendship.request.FriendRequestStatus.PENDING;
-import static org.connecthub.friendship.request.FriendRequestStatus.REJECTED;
+import static org.connecthub.friendship.FriendRequestStatus.PENDING;
+import static org.connecthub.friendship.FriendRequestStatus.REJECTED;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,14 +33,14 @@ class FriendshipServiceRejectTest {
     private static TestDatabase database;
     private static DatabaseConfig config;
     private static TransactionManager transactions;
-    private static FriendshipService service;
+    private static RequestService service;
 
     @BeforeAll
     static void start() throws Exception {
         database = TestDatabase.open();
         config = new DatabaseConfig(database.settings(), List.of(FriendRequestEntity.class, FriendshipEntity.class));
         transactions = new TransactionManager(config.sessionFactory());
-        service = new FriendshipService(transactions, new FriendshipRepository());
+        service = new RequestService(transactions, new RequestRepository(), new FriendshipRepository());
     }
 
     @AfterAll

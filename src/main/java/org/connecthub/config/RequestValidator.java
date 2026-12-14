@@ -10,6 +10,7 @@ import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
@@ -17,6 +18,7 @@ import tools.jackson.databind.type.LogicalType;
 
 /** Explicit Jakarta Bean Validation without a dependency on a server framework. */
 public final class RequestValidator implements AutoCloseable {
+    public static final long MAX_BODY_BYTES = 16 * 1024L;
     // Parameter interpolation is sufficient for DTO messages and avoids EL expressions in them.
     private final ValidatorFactory factory = Validation.byDefaultProvider().configure()
             .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory();
@@ -25,7 +27,8 @@ public final class RequestValidator implements AutoCloseable {
     /** Отклоняет лишние поля и значения неверного типа согласно контракту API. */
     public static JavalinJackson3 apiJsonMapper() {
         return new JavalinJackson3().updateMapper(builder -> builder
-                .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
                 .withCoercionConfig(LogicalType.Textual, coercion -> coercion
                         .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
                         .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)

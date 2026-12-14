@@ -6,8 +6,9 @@ import org.connecthub.common.logging.HttpRequestLogging;
 import org.connecthub.config.ApplicationModule;
 import org.connecthub.config.BuildInfo;
 import org.connecthub.config.RequestValidator;
-import org.connecthub.friendship.FriendshipModule;
-import org.connecthub.user.UserModule;
+import org.connecthub.friendship.config.FriendshipModule;
+import org.connecthub.user.config.UserModule;
+import org.connecthub.user.config.UserComponents;
 import org.hibernate.Session;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
@@ -36,11 +37,16 @@ class PostgreSqlIntegrationTest {
     private static ConnectHubApplication app;
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
+    private static List<org.connecthub.config.ApplicationModule> testModules() {
+        var users = new UserComponents();
+        return List.of(new ProbeModule(), new UserModule(users), new FriendshipModule(users));
+    }
+
     @BeforeAll
     static void start() throws Exception {
         database = TestDatabase.open();
         app = ConnectHubApplication.start(database.settings(),
-                List.of(new ProbeModule(), new UserModule(), new FriendshipModule()));
+                testModules());
     }
 
     @AfterAll

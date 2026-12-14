@@ -20,6 +20,18 @@ public final class TransactionManager {
      * transactions. Return a DTO or other fully initialized value before the session closes.
      */
     public <T> T execute(Function<Session, T> work) {
-        return sessionFactory.fromTransaction(Objects.requireNonNull(work, "work"));
+        Objects.requireNonNull(work, "work");
+        return sessionFactory.fromTransaction(session -> {
+            session.doWork(connection -> {
+                try (var statement = connection.createStatement()) {
+                    statement.execute("""
+                            SELECT set_config('statement_timeout', '10s', true),
+                                   set_config('lock_timeout', '5s', true),
+                                   set_config('idle_in_transaction_session_timeout', '15s', true)
+                            """);
+                }
+            });
+            return work.apply(session);
+        });
     }
 }

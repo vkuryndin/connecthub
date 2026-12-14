@@ -32,7 +32,12 @@ Accept: application/json
         client.assert(response.body.status === "UP");
     });
     client.test("Environment information", function () {
-        const details = response.body.components.runtimeInfo.details;
+        const body = JSON.parse(JSON.stringify(response.body));
+        if (!body.components) {
+            client.assert(Object.keys(body).length === 1, "Unexpected diagnostic fields");
+            return;
+        }
+        const details = body.components.runtimeInfo.details;
         client.assert(details.application === "connecthub");
         client.assert(/^\d+\.\d+\.\d+$/.test(details.version), "Invalid application version");
         client.assert(!!details.runtime.environment);
@@ -147,7 +152,7 @@ Accept: application/yaml
 ### HTTP-04.01. Регистрация A без приглашения
 < {%
     const suffix = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-    for (const key of ["UserA", "UserB", "UserC", "CodeA", "CodeB", "RequestAccepted", "RequestRejected", "RequestNew"]) {
+    for (const key of ["UserA", "UserB", "UserC", "CodeA", "CodeB", "RequestAccepted", "RequestRejected", "RequestNew", "CancelId"]) {
         client.global.clear("task04" + key);
     }
     for (const role of ["A", "B", "C"]) {
@@ -1056,5 +1061,163 @@ Accept: application/json, application/problem+json
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(response.body.status === "rejected");
         client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 1);
+    });
+%}
+
+
+### HTTP-04.59. Отправка заявки для проверки отмены
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Content-Type: application/json
+
+{"recipientId":"{{task04UserB}}"}
+
+> {%
+    client.test("200 — Новая заявка", function () {
+        client.assert(response.status === 200);
+        client.assert(response.body.status === "pending");
+        client.global.set("task04CancelId", response.body.id);
+    });
+%}
+
+### HTTP-04.60. Исходящая заявка видна A
+GET {{baseUrl}}/api/me/friend-requests/outgoing
+X-User-Id: {{task04UserA}}
+
+> {%
+    client.test("200 — Собственная исходящая заявка", function () {
+        client.assert(response.status === 200);
+        const rows = JSON.parse(JSON.stringify(response.body));
+        const item = rows.find(x => x.id === client.global.get("task04CancelId"));
+        client.assert(!!item && item.status === "pending" && item.recipientId === client.global.get("task04UserB"));
+    });
+%}
+
+### HTTP-04.61. Исходящая заявка A не видна B
+GET {{baseUrl}}/api/me/friend-requests/outgoing
+X-User-Id: {{task04UserB}}
+
+> {%
+    client.test("200 — Чужая заявка скрыта", function () {
+        client.assert(response.status === 200);
+        client.assert(!JSON.parse(JSON.stringify(response.body)).some(x => x.id === client.global.get("task04CancelId")));
+    });
+%}
+
+### HTTP-04.62. Получатель не может отменить заявку
+POST {{baseUrl}}/api/friend-requests/{{task04CancelId}}/cancel
+X-User-Id: {{task04UserB}}
+
+> {%
+    client.test("403 — Отменяет только отправитель", function () {
+        client.assert(response.status === 403);
+        client.assert(response.body.status === 403);
+    });
+%}
+
+### HTTP-04.63. Отправитель отменяет заявку
+POST {{baseUrl}}/api/friend-requests/{{task04CancelId}}/cancel
+X-User-Id: {{task04UserA}}
+
+> {%
+    client.test("200 — Заявка отменена", function () {
+        client.assert(response.status === 200);
+        client.assert(response.body.status === "cancelled");
+    });
+%}
+
+### HTTP-04.64. Повторная отмена закрытой заявки
+POST {{baseUrl}}/api/friend-requests/{{task04CancelId}}/cancel
+X-User-Id: {{task04UserA}}
+
+> {%
+    client.test("409 — Повторная отмена", function () {
+        client.assert(response.status === 409);
+    });
+%}
+
+### HTTP-04.65. Отменённую заявку нельзя принять
+POST {{baseUrl}}/api/friend-requests/{{task04CancelId}}/accept
+X-User-Id: {{task04UserB}}
+
+> {%
+    client.test("409 — Отменённая заявка", function () {
+        client.assert(response.status === 409);
+    });
+%}
+
+### HTTP-04.66. Отменённая заявка остаётся в исходящих
+GET {{baseUrl}}/api/me/friend-requests/outgoing
+X-User-Id: {{task04UserA}}
+
+> {%
+    client.test("200 — История отменённой заявки", function () {
+        client.assert(response.status === 200);
+        const rows = JSON.parse(JSON.stringify(response.body));
+        client.assert(rows.some(x => x.id === client.global.get("task04CancelId") && x.status === "cancelled"));
+    });
+%}
+
+### HTTP-04.67. Управляющий символ в логине
+POST {{baseUrl}}/api/users
+Content-Type: application/json
+
+{"login":"invalid\u0000login"}
+
+> {%
+    client.test("400 — Недопустимый логин", function () {
+        client.assert(response.status === 400);
+    });
+%}
+
+### HTTP-04.68. Повторяющийся JSON-ключ
+POST {{baseUrl}}/api/users
+Content-Type: application/json
+
+{"login":"duplicate_first","login":"duplicate_second"}
+
+> {%
+    client.test("400 — Повторяющийся ключ", function () {
+        client.assert(response.status === 400);
+    });
+%}
+
+### HTTP-04.69. Дополнительный JSON после объекта
+POST {{baseUrl}}/api/users
+Content-Type: application/json
+
+{"login":"trailing_json"} {}
+
+> {%
+    client.test("400 — Лишние JSON-данные", function () {
+        client.assert(response.status === 400);
+    });
+%}
+
+### HTTP-04.70. Пустой строковый ID получателя
+POST {{baseUrl}}/api/friend-requests
+X-User-Id: {{task04UserA}}
+Content-Type: application/json
+
+{"recipientId":"   "}
+
+> {%
+    client.test("400 — Некорректный ID", function () {
+        client.assert(response.status === 400);
+    });
+%}
+
+### HTTP-04.71. Слишком большой JSON-запрос
+< {%
+    request.variables.set("oversizedLogin", "x".repeat(17000));
+%}
+POST {{baseUrl}}/api/users
+Content-Type: application/json
+
+{"login":"{{oversizedLogin}}"}
+
+> {%
+    client.test("413 — Превышение размера тела", function () {
+        client.assert(response.status === 413);
     });
 %}

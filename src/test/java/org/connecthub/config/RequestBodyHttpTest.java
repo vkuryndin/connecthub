@@ -29,6 +29,7 @@ class RequestBodyHttpTest {
     static void start() {
         validator = new RequestValidator();
         server = Javalin.create(config -> {
+            config.http.maxRequestSize = RequestValidator.MAX_BODY_BYTES;
             config.jsonMapper(RequestValidator.apiJsonMapper());
             new GlobalExceptionHandler().register(config);
             config.routes.post("/test", ctx -> ctx.json(validator.readBody(ctx, Input.class)));
@@ -76,6 +77,17 @@ class RequestBodyHttpTest {
         var response = HTTP.send(HttpRequest.newBuilder(uri("/test/not-a-number"))
                 .timeout(Duration.ofSeconds(10)).GET().build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         assertProblem(response, 400);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"name\":\"first\",\"name\":\"second\"}", "{\"name\":\"first\"} {}"})
+    void rejectsAmbiguousJson(String body) throws Exception {
+        assertProblem(post(body, "application/json"), 400);
+    }
+
+    @Test
+    void rejectsOversizedBody() throws Exception {
+        assertEquals(413, post("{\"name\":\"" + "x".repeat(17000) + "\"}", "application/json").statusCode());
     }
 
     private static URI uri(String path) { return URI.create("http://127.0.0.1:" + server.port() + path); }

@@ -11,9 +11,10 @@ import org.connecthub.config.DatabaseConfig;
 import org.connecthub.config.ModuleConfig;
 import org.connecthub.config.OpenApiConfig;
 import org.connecthub.config.RequestValidator;
-import org.connecthub.friendship.FriendshipModule;
-import org.connecthub.referral.ReferralModule;
-import org.connecthub.user.UserModule;
+import org.connecthub.friendship.config.FriendshipModule;
+import org.connecthub.referral.config.ReferralModule;
+import org.connecthub.user.config.UserModule;
+import org.connecthub.user.config.UserComponents;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,7 +44,8 @@ public final class ConnectHubApplication implements AutoCloseable {
     }
 
     public static ConnectHubApplication start(ApplicationConfig settings) {
-        return start(settings, List.of(new UserModule(), new ReferralModule(), new FriendshipModule()));
+        var users = new UserComponents();
+        return start(settings, List.of(new UserModule(users), new ReferralModule(users), new FriendshipModule(users)));
     }
 
     public static ConnectHubApplication start(ApplicationConfig settings, List<ApplicationModule> modules) {
@@ -59,6 +61,7 @@ public final class ConnectHubApplication implements AutoCloseable {
             var indicator = new EnvironmentHealthIndicator(database.dataSource(), "connecthub", settings.environment(), build.version());
             server = Javalin.create(config -> {
                 config.http.prefer405over404 = true;
+                config.http.maxRequestSize = RequestValidator.MAX_BODY_BYTES;
                 config.jsonMapper(RequestValidator.apiJsonMapper());
                 HttpRequestLogging.register(config);
                 new GlobalExceptionHandler().register(config);
@@ -74,6 +77,11 @@ public final class ConnectHubApplication implements AutoCloseable {
                     ctx.status(up ? 200 : 503).json(Map.of("status", up ? "UP" : "DOWN"));
                 });
                 config.routes.get("/actuator/health/environment", ctx -> {
+                    if (!settings.diagnosticsEnabled()) {
+                        boolean up = indicator.databaseUp();
+                        ctx.status(up ? 200 : 503).json(Map.of("status", up ? "UP" : "DOWN"));
+                        return;
+                    }
                     var health = indicator.health();
                     ctx.status("UP".equals(health.status()) ? 200 : 503).json(Map.of(
                             "status", health.status(), "components", Map.of("runtimeInfo", health)));

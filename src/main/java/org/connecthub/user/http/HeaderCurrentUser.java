@@ -3,6 +3,7 @@ package org.connecthub.user.http;
 import io.javalin.http.Context;
 import io.javalin.http.UnauthorizedResponse;
 import org.connecthub.user.UserLookup;
+import org.connecthub.common.IdentifierRules;
 
 import java.util.Objects;
 
@@ -18,7 +19,7 @@ public final class HeaderCurrentUser implements CurrentUser {
     public String requireId(Context ctx) {
         // Заголовок имитирует личность пользователя в учебном прототипе, но не аутентифицирует его.
         String userId = ctx.header("X-User-Id");
-        if (userId == null || userId.isBlank() || !users.exists(userId)) {
+        if (!IdentifierRules.valid(userId) || !users.exists(userId)) {
             throw new UnauthorizedResponse("Передайте ID зарегистрированного пользователя в заголовке X-User-Id.");
         }
         // Права на конкретную заявку или дружескую связь проверяет бизнес-сервис.

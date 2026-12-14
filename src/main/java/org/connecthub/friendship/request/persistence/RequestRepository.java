@@ -1,6 +1,8 @@
 package org.connecthub.friendship.request.persistence;
 
 import jakarta.persistence.LockModeType;
+import org.connecthub.friendship.UserPair;
+import static org.connecthub.friendship.FriendRequestStatus.PENDING;
 import org.connecthub.friendship.dto.IncomingRequest;
 import org.connecthub.user.persistence.UserEntity;
 import org.hibernate.Session;
@@ -22,33 +24,30 @@ public final class RequestRepository {
                 .getResultList().size() == 2;
     }
 
-    public boolean areFriends(Session session, String firstUserId, String secondUserId) {
-        return session.createSelectionQuery("""
-                        select count(f)
-                        from FriendshipEntity f
-                        where (f.id.userLowId = :firstId and f.id.userHighId = :secondId)
-                           or (f.id.userLowId = :secondId and f.id.userHighId = :firstId)
-                        """, Long.class)
-                .setParameter("firstId", firstUserId)
-                .setParameter("secondId", secondUserId)
-                .getSingleResult() > 0;
+    /**
+     * Ищет заявку по идентификатору и блокирует найденную строку до конца транзакции.
+     */
+    public Optional<FriendRequestEntity> findRequestForDecision(Session session, String requestId) {
+        return Optional.ofNullable(
+                session.find(FriendRequestEntity.class, requestId, LockModeType.PESSIMISTIC_WRITE));
     }
 
     public Optional<FriendRequestEntity> findPendingBetween(
             Session session, String firstUserId, String secondUserId) {
+        var pair = UserPair.of(firstUserId, secondUserId);
         return session.createSelectionQuery("""
                         from FriendRequestEntity r
-                        where r.status = 'pending'
-                          and ((r.senderId = :firstId and r.recipientId = :secondId)
-                            or (r.senderId = :secondId and r.recipientId = :firstId))
-                        """, FriendRequestEntity.class)
-                .setParameter("firstId", firstUserId)
-                .setParameter("secondId", secondUserId)
+                        where r.status = '%s'
+                          and least(r.senderId, r.recipientId) = :lowId
+                          and greatest(r.senderId, r.recipientId) = :highId
+                        """.formatted(PENDING.value()), FriendRequestEntity.class)
+                .setParameter("lowId", pair.low())
+                .setParameter("highId", pair.high())
                 .uniqueResultOptional();
     }
 
     public FriendRequestEntity insertPending(Session session, String senderId, String recipientId) {
-        var request = new FriendRequestEntity(senderId, recipientId, "pending");
+        var request = new FriendRequestEntity(senderId, recipientId, PENDING.value());
         session.persist(request);
         session.flush();
         return request;
@@ -59,8 +58,8 @@ public final class RequestRepository {
                         select new org.connecthub.friendship.dto.IncomingRequest(r.id, r.senderId)
                         from FriendRequestEntity r
                         where r.recipientId = :recipientId
-                          and r.status = 'pending'
-                        """, IncomingRequest.class)
+                          and r.status = '%s'
+                        """.formatted(PENDING.value()), IncomingRequest.class)
                 .setParameter("recipientId", recipientId)
                 .getResultList();
     }

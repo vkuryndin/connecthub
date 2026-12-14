@@ -187,10 +187,14 @@ paths:
                 title: Conflict
                 status: 409
                 detail: Пользователь с таким логином уже существует.
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/me/referral-code:
     get:
       tags: [Реферальные приглашения]
@@ -217,6 +221,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/me/referrals:
     get:
       tags: [Реферальные приглашения]
@@ -254,6 +260,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/friend-requests:
     post:
       tags: [Заявки в друзья]
@@ -362,10 +370,14 @@ paths:
                     title: Conflict
                     status: 409
                     detail: Встречная заявка уже ожидает решения.
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/me/friend-requests/incoming:
     get:
       tags: [Заявки в друзья]
@@ -402,6 +414,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/friend-requests/{requestId}/accept:
     post:
       tags: [Заявки в друзья]
@@ -453,6 +467,8 @@ paths:
                 detail: Отклонённую заявку нельзя принять.
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/friend-requests/{requestId}/reject:
     post:
       tags: [Заявки в друзья]
@@ -502,6 +518,8 @@ paths:
                 detail: Принятую заявку нельзя отклонить.
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/me/friends:
     get:
       tags: [Друзья]
@@ -542,6 +560,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/me/friends/{friendId}:
     delete:
       tags: [Друзья]
@@ -573,6 +593,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/me/friend-requests/outgoing:
     get:
       tags: [Заявки в друзья]
@@ -611,6 +633,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/friend-requests/{requestId}/cancel:
     post:
       tags: [Заявки в друзья]
@@ -669,13 +693,15 @@ paths:
                 detail: Отменить можно только открытую заявку.
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
 components:
   securitySchemes:
     UserIdHeader:
       type: apiKey
       in: header
       name: X-User-Id
-      description: Тестовый заголовок с ID зарегистрированного пользователя, например `U1`.
+      description: Тестовый заголовок с ID зарегистрированного пользователя (1–128 символов, без управляющих символов), например `U1`.
   parameters:
     RequestId:
       name: requestId
@@ -692,6 +718,29 @@ components:
         type: string
         format: uuid
   responses:
+    RequestTooLarge:
+      description: Размер тела JSON-запроса превышает 16 КиБ.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    DatabaseUnavailable:
+      description: Превышено время выполнения запроса или ожидания блокировки в БД.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            detail: Database temporarily unavailable
     UnsupportedMediaType:
       description: Для тела запроса требуется Content-Type application/json.
       headers:
@@ -780,19 +829,21 @@ components:
     UserId:
       type: string
       minLength: 1
-      description: Уникальный идентификатор пользователя.
+      maxLength: 128
+      description: Уникальный идентификатор пользователя без управляющих символов; не может состоять только из пробелов.
       example: U1
     FriendRequestId:
       type: string
       minLength: 1
-      description: Уникальный идентификатор заявки.
+      maxLength: 128
+      description: Уникальный идентификатор заявки без управляющих символов; не может состоять только из пробелов.
       example: R1
     Login:
       type: string
       minLength: 1
       maxLength: 255
       pattern: '\S'
-      description: Уникальный логин с хотя бы одним непробельным символом.
+      description: Уникальный логин с хотя бы одним непробельным символом, без управляющих символов.
       example: user1
     ReferralCode:
       type: string
