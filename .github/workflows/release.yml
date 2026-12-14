@@ -95,12 +95,13 @@ jobs:
           assert details["version"] == os.environ["APP_VERSION"]
           runtime = details["runtime"]
           assert runtime["environment"] == "ci"
-          assert "hostname" not in runtime and "ipAddresses" not in runtime
+          assert runtime["hostname"] and isinstance(runtime["ipAddresses"], list)
+          assert runtime["os"] and runtime["osVersion"] and runtime["architecture"]
           assert runtime["uptimeMs"] >= 0 and runtime["threads"] > 0
           db = details["database"]
-          assert db["status"] == "UP" and "name" not in db
+          assert db["status"] == "UP" and db["name"] == "connecthub"
           assert db["version"].startswith("19.")
-          assert not {"server_address", "server_port", "client_address"}.intersection(db)
+          assert db["server_address"] and db["server_port"] > 0 and db["client_address"]
           assert db["schemaVersion"] == "4" and db["latencyMs"] >= 0
           print(json.dumps(body, indent=2))'
           for route in /swagger-ui/index.html /swagger-ui/swagger-ui-bundle.js /swagger-ui/swagger-ui.css /favicon.svg; do

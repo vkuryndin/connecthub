@@ -41,12 +41,15 @@ Accept: application/json
         client.assert(details.application === "connecthub");
         client.assert(/^\d+\.\d+\.\d+$/.test(details.version), "Invalid application version");
         client.assert(!!details.runtime.environment);
-        client.assert(!Object.hasOwn(details.runtime, "hostname") && !Object.hasOwn(details.runtime, "ipAddresses"));
+        client.assert(!!details.runtime.hostname && Array.isArray(details.runtime.ipAddresses));
+        client.assert(!!details.runtime.os && !!details.runtime.osVersion && !!details.runtime.architecture);
         client.assert(details.runtime.uptimeMs >= 0);
         client.assert(!!details.runtime.javaVersion);
         client.assert(details.database.status === "UP");
         client.assert(details.database.version.startsWith("19."));
-        client.assert(!Object.hasOwn(details.database, "server_address") && !Object.hasOwn(details.database, "server_port") && !Object.hasOwn(details.database, "client_address"));
+        client.assert(details.database.name === "connecthub");
+        client.assert(!!details.database.server_address && !!details.database.client_address);
+        client.assert(details.database.server_port === 5432);
         client.assert(details.database.latencyMs >= 0 && details.database.schemaVersion === "4");
     });
 %}

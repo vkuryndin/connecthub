@@ -2,15 +2,27 @@ package org.connecthub.common;
 
 import javax.sql.DataSource;
 import java.lang.management.ManagementFactory;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
+import java.net.UnknownHostException;
+import java.util.List;
+import java.util.stream.Stream;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-/** Lightweight readiness check and sanitized diagnostics. */
+/** Lightweight readiness check and detailed diagnostics for a restricted demo environment. */
 public class EnvironmentHealthIndicator {
-    private static final String DATABASE_QUERY = "SELECT current_setting('server_version') AS version";
+    private static final String DATABASE_QUERY = """
+            SELECT current_database() AS name,
+                   current_setting('server_version') AS version,
+                   host(inet_server_addr()) AS server_address,
+                   inet_server_port() AS server_port,
+                   host(inet_client_addr()) AS client_address
+            """;
     private final DataSource dataSource;
     private final String applicationName;
     private final String runEnvironment;
@@ -50,6 +62,11 @@ public class EnvironmentHealthIndicator {
     public Health health() {
         var runtime = new LinkedHashMap<String, Object>(timing());
         runtime.put("javaVersion", System.getProperty("java.version"));
+        runtime.put("os", System.getProperty("os.name"));
+        runtime.put("osVersion", System.getProperty("os.version"));
+        runtime.put("architecture", System.getProperty("os.arch"));
+        runtime.put("hostname", hostname());
+        runtime.put("ipAddresses", ipAddresses());
         var heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
         runtime.put("heapUsedBytes", heap.getUsed());
         if (heap.getMax() > 0) runtime.put("heapMaxBytes", heap.getMax());
@@ -71,6 +88,9 @@ public class EnvironmentHealthIndicator {
                 var database = new LinkedHashMap<String, Object>();
                 database.put("status", "UP");
                 database.put("version", rows.getString("version"));
+                for (String column : List.of("name", "server_address", "server_port", "client_address")) {
+                    database.put(column, rows.getObject(column));
+                }
                 database.put("latencyMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
                 database.put("schemaVersion", schemaVersion);
                 details.put("database", database);
@@ -79,6 +99,35 @@ public class EnvironmentHealthIndicator {
         } catch (SQLException ex) {
             details.put("database", Map.of("status", "DOWN"));
             return new Health("DOWN", details);
+        }
+    }
+
+    private static String hostname() {
+        String hostname = System.getenv("HOSTNAME");
+        if (hostname == null || hostname.isBlank()) {
+            hostname = System.getenv("COMPUTERNAME");
+        }
+        if (hostname != null && !hostname.isBlank()) {
+            return hostname;
+        }
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (UnknownHostException ex) {
+            return "unknown";
+        }
+    }
+
+    private static List<String> ipAddresses() {
+        try (Stream<NetworkInterface> interfaces = NetworkInterface.networkInterfaces()) {
+            return interfaces.flatMap(NetworkInterface::inetAddresses)
+                    .filter(address -> !address.isLoopbackAddress())
+                    .filter(address -> !address.isLinkLocalAddress())
+                    .map(InetAddress::getHostAddress)
+                    .distinct()
+                    .sorted()
+                    .toList();
+        } catch (SocketException ex) {
+            return List.of();
         }
     }
 }
