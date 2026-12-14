@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-d
 import { Alert, Box, Button, Card, CardContent, Dialog, DialogTitle, DialogContent, DialogActions, Divider, Link, Stack, TextField, Typography } from '@mui/material';
 import { AuthIllustration } from './visuals/AuthIllustration';
 import { BrandMark } from './visuals/Identity';
-import { api, errorText, validLogin, validReferral, type Registered } from './api';
+import { api, errorText, validLogin, validReferral, type Registered, type User } from './api';
+import { loginCandidates } from './api/login-candidates';
 import { useSession } from './context';
 import { Copy } from './components/Copy';
 function AuthCard({ title, subtitle, children }: {
@@ -43,20 +44,27 @@ export function Login() {
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [candidates, setCandidates] = useState<User[]>([]);
+    function enter(id: string) {
+        login(id);
+        navigate('/', { replace: true });
+    }
     async function submit(e: FormEvent) {
         e.preventDefault();
         if (busy)
             return;
         setError('');
+        setCandidates([]);
         if (!validLogin(name)) {
-            setError('Укажите логин: от 1 до 255 символов, без управляющих символов.');
+            setError('Укажите логин или ID: от 1 до 255 символов, без управляющих символов.');
             return;
         }
         setBusy(true);
         try {
-            const profile = await api.login(name);
-            login(profile.id);
-            navigate('/', { replace: true });
+            const matches = await loginCandidates(name);
+            if (matches.length === 0) setError('Пользователь не найден. Проверьте логин или ID.');
+            else if (matches.length === 1) enter(matches[0].id);
+            else setCandidates(matches);
         }
         catch (err) {
             setError(errorText(err));
@@ -73,21 +81,32 @@ export function Login() {
                 </Alert>}
                 <TextField
                     required
-                    label="Логин"
+                    label="Логин или ID"
                     value={name}
-                    onChange={e => setName(e.target.value)}
-                    placeholder="Например, user1"
+                    onChange={e => { setName(e.target.value); setCandidates([]); setError(''); }}
+                    placeholder="Например, user1 или U1"
                     autoFocus
                     autoComplete="username"
                     disabled={busy}/>
                 <Button type="submit" variant="contained" size="large" disabled={busy}>
                     {busy ? 'Проверка…' : 'Войти'}
                 </Button>
+                {candidates.length > 1 && <Stack spacing={1}>
+                    <Alert severity="info">Логин и ID совпадают у разных пользователей. Выберите аккаунт.</Alert>
+                    {candidates.map((user, index) => <Button
+                        key={user.id}
+                        variant="outlined"
+                        disabled={busy}
+                        onClick={() => enter(user.id)}
+                        sx={{ overflowWrap: 'anywhere', display: 'block', whiteSpace: 'normal' }}>
+                        {index === 0 ? 'По логину' : 'По ID'}: {user.login} ({user.id})
+                    </Button>)}
+                </Stack>}
             </Stack>
         </Box>
         <Divider />
         <Typography textAlign="center">Ещё нет аккаунта? <Link component={RouterLink} to="/register">Зарегистрироваться</Link></Typography>
-        <Alert severity="info">Учебный режим: вход по логину без пароля.</Alert>
+        <Alert severity="info">Учебный режим: вход по логину или ID без пароля.</Alert>
     </AuthCard>;
 }
 export function Register() {
@@ -159,11 +178,12 @@ export function Register() {
         </Box>
         <Divider />
         <Typography textAlign="center">Уже есть аккаунт? <Link component={RouterLink} to="/login">Войти</Link></Typography>
-        <Dialog open={!!registered} disableEscapeKeyDown fullWidth maxWidth="xs">
+        <Dialog open={!!registered} disableEscapeKeyDown fullWidth maxWidth="xs"
+            slotProps={{ paper: { sx: { '&:focus': { outline: 'none' } } } }}>
             <DialogTitle>Аккаунт создан!</DialogTitle>
             <DialogContent>
                 <Stack spacing={2}>
-                    <Typography sx={{ overflowWrap: 'anywhere' }}>Добро пожаловать, {name}! Для последующего входа используйте свой логин.</Typography>
+                    <Typography sx={{ overflowWrap: 'anywhere' }}>Добро пожаловать, {name}! Для последующего входа используйте свой логин или ID.</Typography>
                     {registered && <>
                         <Stack direction="row" alignItems="center" justifyContent="space-between">
                             <Box>
@@ -188,7 +208,8 @@ export function Register() {
                 </Stack>
             </DialogContent>
             <DialogActions>
-                <Button variant="contained" onClick={complete}>Перейти на главную</Button>
+                <Button variant="contained" autoFocus onClick={complete}
+                    sx={{ '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 } }}>Перейти на главную</Button>
             </DialogActions>
         </Dialog>
     </AuthCard>;

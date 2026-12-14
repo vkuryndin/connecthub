@@ -27,7 +27,7 @@ export function AddFriend({ open, onClose, id }: {
                 </Stack>
             </Box>
             <Box mt={2}>
-                {term && (query.isPending ? <Loading /> : query.isError ? <Failure error={query.error} retry={() => void query.refetch()}/> : query.data?.length === 0 ? <Empty title="Пользователи не найдены" illustrated={false}/> : <Stack divider={<Divider flexItem/>} spacing={2}>
+                {term && (query.isPending ? <Loading /> : query.isError ? <Failure error={query.error} retry={() => void query.refetch()}/> : query.data?.length === 0 ? <Empty title="Пользователи не найдены"/> : <Stack divider={<Divider flexItem/>} spacing={2}>
                     {query.data?.map(u => <Stack
                             direction={{ xs: 'column', sm: 'row' }}
                             alignItems={{ xs: 'stretch', sm: 'center' }}

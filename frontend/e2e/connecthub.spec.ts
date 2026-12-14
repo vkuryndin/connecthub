@@ -5,6 +5,7 @@ const appVersion = readFileSync(new URL('../../VERSION', import.meta.url), 'utf8
 
 const unique = (prefix: string) => `${prefix}_${randomUUID().slice(0, 12)}`;
 const loginField = (page: Page) => page.getByRole('textbox', { name: /^Логин\s*\*?$/ });
+const signInField = (page: Page) => page.getByRole('textbox', { name: /^Логин или ID\s*\*?$/ });
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true, level: 1 });
 const list = (page: Page) => page.getByRole('table', { name: 'Список', exact: true });
 const userRow = (page: Page, login: string) => list(page).getByRole('row').filter({
@@ -23,7 +24,7 @@ async function makeUser(request: APIRequestContext, login = unique('e2e'), refer
 async function signIn(page: Page, login: string) {
     await page.goto('/login');
     await expect(heading(page, 'Вход в ConnectHub')).toBeVisible();
-    await loginField(page).fill(login);
+    await signInField(page).fill(login);
     const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/login' && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Войти', exact: true }).click();
     const result = await response;
@@ -46,6 +47,7 @@ async function register(page: Page, login: string) {
     expect(result.status(), `Registration API: ${await result.text()}`).toBe(200);
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByTestId('registered-id')).toHaveText(/\S/);
+    await expect(dialog).toHaveCSS('outline-style', 'none');
     await expect(dialog.getByTestId('registered-code')).toHaveText(/^[A-Z0-9]{8}$/);
     const id = await dialog.getByTestId('registered-id').innerText();
     await dialog.getByRole('button', { name: 'Перейти на главную', exact: true }).click();
@@ -103,6 +105,33 @@ test('registration, duplicate login, session restoration and logout', async ({ p
     await signIn(page, login);
     await page.goto('/profile');
     await expect(page.getByText('Вы зарегистрировались самостоятельно, без реферального приглашения.', { exact: true })).toBeVisible();
+});
+
+test('sign in by existing ID and choose the correct account on collision', async ({ page, request }) => {
+    const actor = await makeUser(request);
+    await page.goto('/login');
+    await signInField(page).fill(actor.id);
+    const profile = page.waitForResponse(r => new URL(r.url()).pathname === '/api/me' && r.request().headers()['x-user-id'] === actor.id);
+    await page.getByRole('button', { name: 'Войти', exact: true }).click();
+    expect((await profile).status()).toBe(200);
+    await expect(heading(page, 'Главная')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('connecthub.actor'))).toBe(actor.id);
+    await signOut(page);
+
+    const other = await makeUser(request, actor.id);
+    await signInField(page).fill(actor.id);
+    await page.getByRole('button', { name: 'Войти', exact: true }).click();
+    await expect(page.getByText('Логин и ID совпадают у разных пользователей. Выберите аккаунт.', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('connecthub.actor'))).toBeNull();
+    await page.getByRole('button', { name: `По ID: ${actor.login} (${actor.id})`, exact: true }).click();
+    await expect(heading(page, 'Главная')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('connecthub.actor'))).toBe(actor.id);
+    await signOut(page);
+    await signInField(page).fill(actor.id);
+    await page.getByRole('button', { name: 'Войти', exact: true }).click();
+    await page.getByRole('button', { name: `По логину: ${other.login} (${other.id})`, exact: true }).click();
+    await expect(heading(page, 'Главная')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('connecthub.actor'))).toBe(other.id);
 });
 
 test('referral link, inviter profile and referral list', async ({ page, request }) => {
@@ -183,11 +212,11 @@ test('paginated referral list uses backend totals and page navigation', async ({
 test('invalid login, public diagnostics and theme', async ({ page }) => {
     await page.clock.install();
     await page.goto('/login');
-    await loginField(page).fill(unique('missing'));
+    await signInField(page).fill(unique('missing'));
     const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/login' && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Войти', exact: true }).click();
     expect((await response).status()).toBe(404);
-    await expect(page.getByText('Пользователь не найден. Проверьте логин.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Пользователь не найден. Проверьте логин или ID.', { exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'О сервисе', exact: true }).click();
     await expect(heading(page, 'О сервисе')).toBeVisible();
     await expect(page.getByText('Сервис работает', { exact: true })).toBeVisible();
@@ -270,18 +299,18 @@ test('local illustrations and persistent avatar across pages and theme', async (
     await expect(profileAvatar).toHaveAttribute('src', src!);
     await page.goto('/referrals');
     await loadedImage(page.locator('img[src*="referral"]'));
-    await loadedImage(page.locator('img[src*="empty"]'));
-    await page.goto('/friends'); await loadedImage(page.locator('img[src*="empty"]'));
+    await loadedImage(page.locator('img[src*="search-empty"]'));
+    await page.goto('/friends'); await loadedImage(page.locator('img[src*="search-empty"]'));
     await page.goto('/requests');
     const incomingEmpty = page.getByRole('heading', { name: 'Нет входящих заявок', exact: true });
     await expect(incomingEmpty).toBeVisible();
-    await loadedImage(incomingEmpty.locator('..').locator('img[src*="empty"]'));
+    await loadedImage(incomingEmpty.locator('..').locator('img[src*="search-empty"]'));
     const outgoingTab = page.getByRole('tab', { name: /Исходящие/ });
     await outgoingTab.click();
     await expect(outgoingTab).toHaveAttribute('aria-selected', 'true');
     const outgoingEmpty = page.getByRole('heading', { name: 'Исходящих заявок нет', exact: true });
     await expect(outgoingEmpty).toBeVisible();
-    await loadedImage(outgoingEmpty.locator('..').locator('img[src*="empty"]'));
+    await loadedImage(outgoingEmpty.locator('..').locator('img[src*="search-empty"]'));
     await page.getByRole('button', { name: 'Светлая тема', exact: true }).click();
     await page.goto('/referrals'); await loadedImage(page.locator('img[src*="referral"]'));
     await page.goto('/'); await loadedImage(page.getByTestId('welcome-banner').locator('img'));
@@ -492,6 +521,7 @@ test('E2E-17 empty search and clearing restores normal list', async ({ page, req
     await friendApi(request, actor.id, friend.id);
     await signIn(page, actor.login); await page.goto('/friends'); await expect(userRow(page, friend.login)).toBeVisible();
     await searchFor(page, unique('not_found')); await expect(page.getByText('Ничего не найдено', { exact: true })).toBeVisible();
+    await loadedImage(page.locator('img[src*="search-empty"]'));
     await page.getByRole('button', { name: 'Очистить поиск', exact: true }).click();
     await expect(searchField(page)).toHaveValue(''); await expect(userRow(page, friend.login)).toBeVisible();
 });

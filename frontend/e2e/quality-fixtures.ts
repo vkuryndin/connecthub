@@ -11,7 +11,7 @@ export async function createUser(request: APIRequestContext, login = nameOf(), r
 }
 export async function signIn(page: Page, login: string) {
     await page.goto('/login');
-    await page.getByRole('textbox', { name: /^Логин\s*\*?$/ }).fill(login);
+    await page.getByRole('textbox', { name: /^Логин или ID\s*\*?$/ }).fill(login);
     await page.getByRole('button', { name: 'Войти', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Главная', exact: true })).toBeVisible();
 }
