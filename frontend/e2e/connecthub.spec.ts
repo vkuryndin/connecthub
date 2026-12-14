@@ -76,9 +76,14 @@ async function confirm(page: Page, label: string) {
 }
 
 async function loadedImage(image: Locator) {
+    // Resolve the current DOM node on each poll: loading or tab changes may replace it.
+    await expect.poll(() => image.evaluateAll(elements => {
+        if (elements.length !== 1) return false;
+        const element = elements[0] as HTMLImageElement;
+        element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        return element.isConnected && element.complete && element.naturalWidth > 0;
+    }), { message: 'Illustration must load successfully' }).toBe(true);
     await expect(image).toBeVisible();
-    await image.scrollIntoViewIfNeeded();
-    await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0)).toBe(true);
 }
 
 test('registration, duplicate login, session restoration and logout', async ({ page }) => {
@@ -267,9 +272,16 @@ test('local illustrations and persistent avatar across pages and theme', async (
     await loadedImage(page.locator('img[src*="referral"]'));
     await loadedImage(page.locator('img[src*="empty"]'));
     await page.goto('/friends'); await loadedImage(page.locator('img[src*="empty"]'));
-    await page.goto('/requests'); await loadedImage(page.locator('img[src*="empty"]'));
-    await page.getByRole('tab', { name: /Исходящие/ }).click();
-    await loadedImage(page.locator('img[src*="empty"]'));
+    await page.goto('/requests');
+    const incomingEmpty = page.getByRole('heading', { name: 'Нет входящих заявок', exact: true });
+    await expect(incomingEmpty).toBeVisible();
+    await loadedImage(incomingEmpty.locator('..').locator('img[src*="empty"]'));
+    const outgoingTab = page.getByRole('tab', { name: /Исходящие/ });
+    await outgoingTab.click();
+    await expect(outgoingTab).toHaveAttribute('aria-selected', 'true');
+    const outgoingEmpty = page.getByRole('heading', { name: 'Исходящих заявок нет', exact: true });
+    await expect(outgoingEmpty).toBeVisible();
+    await loadedImage(outgoingEmpty.locator('..').locator('img[src*="empty"]'));
     await page.getByRole('button', { name: 'Светлая тема', exact: true }).click();
     await page.goto('/referrals'); await loadedImage(page.locator('img[src*="referral"]'));
     await page.goto('/'); await loadedImage(page.getByTestId('welcome-banner').locator('img'));
@@ -291,8 +303,12 @@ async function friendApi(request: APIRequestContext, a: string, b: string) {
 const searchField = (page: Page) => page.getByRole('textbox', { name: 'Поиск по логину или ID', exact: true });
 async function searchFor(page: Page, term: string) { await searchField(page).fill(term); }
 async function chooseStatus(page: Page, label: string) {
-    await page.getByRole('combobox', { name: 'Статус', exact: true }).click();
+    // MUI Select includes the current selected value in its accessible name.
+    // Match the field label and allow the selected value to change.
+    const status = page.getByRole('combobox', { name: /^Статус(?:\s|$)/ });
+    await status.click();
     await page.getByRole('option', { name: label, exact: true }).click();
+    await expect(status).toHaveText(label);
 }
 async function removeFriend(page: Page, login: string) {
     await userRow(page, login).getByRole('button', { name: `Действия ${login}`, exact: true }).click();
