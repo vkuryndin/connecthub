@@ -9,7 +9,7 @@ info:
 
     ### Идентификация
 
-    Регистрация и учебный вход по логину открыты всем. У сервиса одна роль — зарегистрированный пользователь.
+    Регистрация, проверка реферального кода и учебный вход по логину открыты всем. У сервиса одна роль — зарегистрированный пользователь.
     `POST /api/login` возвращает ID существующего пользователя по точному логину без пароля и без `X-User-Id`.
     Для остальных операций передавайте ID зарегистрированного пользователя в тестовом
     заголовке `X-User-Id`. В Swagger UI введите этот ID через **Authorize**. Маршруты `/api/me` относятся
@@ -284,6 +284,44 @@ paths:
           $ref: '#/components/responses/RequestTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
+  /api/referrals/validate:
+    get:
+      tags: [Реферальные приглашения]
+      operationId: validateReferralCode
+      summary: Проверить существование реферального кода
+      description: Открытая проверка перед регистрацией. Не создаёт пользователя или приглашение. Возвращает false для неизвестного кода правильного формата.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Z0-9]{8}$'
+          example: DEMO0001
+      responses:
+        '200':
+          description: Результат проверки.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid]
+                properties:
+                  valid:
+                    type: boolean
+              example:
+                valid: true
+        '400':
+          description: Код отсутствует или имеет неправильный формат.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':

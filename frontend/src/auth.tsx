@@ -113,7 +113,34 @@ export function Register() {
     const [params] = useSearchParams();
     const urlRef = params.get('ref') ?? '';
     const [ref, setRef] = useState(urlRef);
-    useEffect(() => setRef(urlRef), [urlRef]);
+    const [refCheck, setRefCheck] = useState<{ code: string; status: 'checking' | 'valid' | 'invalid' | 'error' } | null>(null);
+    const [refAttempt, setRefAttempt] = useState(0);
+    useEffect(() => { setRef(urlRef); setRefCheck(null); setRefAttempt(v => v + 1); }, [urlRef]);
+    useEffect(() => {
+        if (!ref || !validReferral(ref)) return;
+        const controller = new AbortController();
+        setRefCheck({ code: ref, status: 'checking' });
+        const timer = window.setTimeout(async () => {
+            try {
+                const result = await api.validateReferral(ref, controller.signal);
+                if (!controller.signal.aborted) setRefCheck({ code: ref, status: result.valid ? 'valid' : 'invalid' });
+            } catch {
+                if (!controller.signal.aborted) setRefCheck({ code: ref, status: 'error' });
+            }
+        }, 300);
+        return () => { window.clearTimeout(timer); controller.abort(); };
+    }, [ref, refAttempt]);
+    const refStatus = !ref ? 'empty' : !validReferral(ref) ? 'format'
+        : refCheck?.code === ref ? refCheck.status : 'checking';
+    const refMessages = {
+        empty: 'Регистрация без приглашения',
+        format: 'Некорректный реферальный код.',
+        checking: 'Проверяем реферальный код…',
+        valid: 'Реферальный код действителен.',
+        invalid: 'Некорректный реферальный код.',
+        error: 'Не удалось проверить реферальный код.'
+    };
+    const canRegister = refStatus === 'empty' || refStatus === 'valid';
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -122,15 +149,11 @@ export function Register() {
     const navigate = useNavigate();
     async function submit(e: FormEvent) {
         e.preventDefault();
-        if (busy || registered)
+        if (busy || registered || !canRegister)
             return;
         setError('');
         if (!validLogin(name)) {
             setError('Укажите логин: от 1 до 255 символов, без управляющих символов.');
-            return;
-        }
-        if (ref !== '' && !validReferral(ref)) {
-            setError('Реферальный код должен содержать 8 заглавных латинских букв или цифр.');
             return;
         }
         setBusy(true);
@@ -167,11 +190,14 @@ export function Register() {
                 <TextField
                     label="Реферальный код"
                     value={ref}
-                    onChange={e => setRef(e.target.value)}
+                    onChange={e => { setRef(e.target.value); setRefCheck(null); setError(''); }}
                     disabled={busy || !!registered}
-                    helperText="Необязательное поле"
+                    error={refStatus === 'format' || refStatus === 'invalid' || refStatus === 'error'}
+                    helperText={<span role="status">{refMessages[refStatus]}</span>}
+                    slotProps={{ formHelperText: { sx: refStatus === 'valid' ? { color: 'success.main' } : undefined } }}
                     autoComplete="off"/>
-                <Button variant="contained" type="submit" size="large" disabled={busy || !!registered}>
+                {refStatus === 'error' && <Button onClick={() => { setRefCheck(null); setRefAttempt(v => v + 1); }} disabled={busy}>Повторить проверку</Button>}
+                <Button variant="contained" type="submit" size="large" disabled={busy || !!registered || !canRegister}>
                     {busy ? 'Регистрация…' : 'Зарегистрироваться'}
                 </Button>
             </Stack>

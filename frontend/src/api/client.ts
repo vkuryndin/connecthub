@@ -11,7 +11,7 @@ function httpMessage(status: number, detail?: string) {
         return 'Пользователь не найден или не указан. Войдите снова.';
     if (status === 503 || status >= 500)
         return 'Сервис временно недоступен. Попробуйте ещё раз.';
-    const known: Record<string, string> = { 'User not found': 'Пользователь не найден. Проверьте логин.', 'Login is already registered': 'Этот логин уже занят.', 'Unknown referral code': 'Реферальный код не найден.', 'Invalid page or size (1\u2013100)': 'Некорректные параметры страницы.', 'Invalid request status': 'Некорректный статус заявки.' };
+    const known: Record<string, string> = { 'User not found': 'Пользователь не найден. Проверьте логин.', 'Login is already registered': 'Учётная запись с таким логином уже существует.', 'Unknown referral code': 'Некорректный реферальный код.', 'Invalid referral code format': 'Некорректный реферальный код.', 'Invalid page or size (1\u2013100)': 'Некорректные параметры страницы.', 'Invalid request status': 'Некорректный статус заявки.' };
     if (detail && known[detail])
         return known[detail];
     if (detail && status >= 400 && status < 500)

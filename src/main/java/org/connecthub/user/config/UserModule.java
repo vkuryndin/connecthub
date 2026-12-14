@@ -28,6 +28,7 @@ public final class UserModule implements ApplicationModule {
         config.routes.post("/api/login", handler::login);
         config.routes.get("/api/me", handler::profile);
         config.routes.get("/api/users/search", handler::search);
+        config.routes.get("/api/referrals/validate", handler::validateReferral);
     }
 
     @Override

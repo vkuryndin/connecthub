@@ -88,6 +88,14 @@ public final class AccountService implements Accounts {
     }
 
     @Override
+    public boolean referralCodeExists(String code) {
+        if (code == null || !code.matches("[A-Z0-9]{8}")) {
+            throw new ServiceFailure(ServiceFailure.Reason.INVALID_INPUT, "Invalid referral code format");
+        }
+        return transactions.execute(session -> repository.findByReferralCode(session, code).isPresent());
+    }
+
+    @Override
     public boolean exists(String userId) {
         if (userId == null || userId.isBlank()) {
             return false;

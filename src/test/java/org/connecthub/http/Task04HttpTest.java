@@ -104,6 +104,7 @@ class Task04HttpTest {
             config.routes.post("/api/login", user::login);
             config.routes.get("/api/me", user::profile);
             config.routes.get("/api/users/search", user::search);
+            config.routes.get("/api/referrals/validate", user::validateReferral);
             config.routes.post("/api/friend-requests", friendship::send);
             config.routes.get("/api/me/friend-requests/incoming", friendship::incoming);
             config.routes.get("/api/me/friend-requests/outgoing", friendship::outgoing);
@@ -448,6 +449,7 @@ class Task04HttpTest {
                 Map.entry("/api/login", "post"),
                 Map.entry("/api/me", "get"),
                 Map.entry("/api/users/search", "get"),
+                Map.entry("/api/referrals/validate", "get"),
                 Map.entry("/api/friend-requests", "post"),
                 Map.entry("/api/me/friend-requests/incoming", "get"),
                 Map.entry("/api/me/friend-requests/outgoing", "get"),

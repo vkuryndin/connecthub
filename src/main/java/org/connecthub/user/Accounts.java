@@ -9,6 +9,7 @@ import org.connecthub.user.dto.RegisteredUser;
 public interface Accounts extends UserLookup {
     RegisteredUser register(RegistrationRequest request);
     UserSummary login(LoginRequest request);
+    boolean referralCodeExists(String code);
 
     org.connecthub.user.dto.UserProfile profile(String actorId);
     java.util.List<org.connecthub.user.dto.UserSummary> search(String actorId, String query);

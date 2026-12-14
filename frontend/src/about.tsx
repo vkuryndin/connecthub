@@ -116,6 +116,14 @@ export function About() {
             title="О сервисе"
             subtitle="Техническое состояние ConnectHub"
             action={<Button variant="outlined" startIcon={<Refresh />} disabled={checks.some(q => q.isFetching)} onClick={refresh}>Обновить</Button>}/>
+        <Box mb={3}>
+            <InfoCard title="ConnectHub — сервис друзей и реферальных приглашений">
+                <Stack spacing={1}>
+                    <Typography>ConnectHub позволяет пользователям находить друг друга по логину или ID, отправлять и принимать заявки в друзья, управлять списком друзей и приглашать новых пользователей с помощью персональных реферальных кодов и ссылок.</Typography>
+                    <Typography color="text.secondary">Сервис разработан в рамках командного учебного проекта и демонстрирует реализацию социальных связей и реферальной системы.</Typography>
+                </Stack>
+            </InfoCard>
+        </Box>
         {info.isError && <Box mb={2}>
             <Failure error={info.error} retry={() => void info.refetch()}/>
         </Box>}

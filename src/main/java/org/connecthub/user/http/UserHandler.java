@@ -40,9 +40,15 @@ public final class UserHandler {
         ctx.json(accounts.login(request));
     }
 
+    // GET /api/referrals/validate — открытая проверка перед регистрацией.
+    public void validateReferral(Context ctx) {
+        ctx.header("Cache-Control", "no-store");
+        ctx.json(Map.of("valid", accounts.referralCodeExists(ctx.queryParam("code"))));
+    }
+
     /** Описание готовой операции из общего контракта API. */
     public static Map<String, Map<String, Object>> openApiPaths() {
-        return OpenApiConfig.contractOperations(Map.of("/api/users", "post", "/api/login", "post", "/api/me", "get", "/api/users/search", "get"));
+        return OpenApiConfig.contractOperations(Map.of("/api/users", "post", "/api/login", "post", "/api/me", "get", "/api/users/search", "get", "/api/referrals/validate", "get"));
     }
 
     public void profile(Context ctx) {

@@ -40,7 +40,7 @@ class ConnectHubAcceptanceTest {
     }
 
     @Test
-    void publishedOpenApiMatchesAllFourteenContractOperations() throws Exception {
+    void publishedOpenApiMatchesAllFifteenContractOperations() throws Exception {
         var jsonMapper = new tools.jackson.databind.json.JsonMapper();
         var yamlMapper = new tools.jackson.dataformat.yaml.YAMLMapper();
         var actual = jsonMapper.readValue(request("GET", "/v3/api-docs", null, null, 200), java.util.Map.class);
@@ -48,7 +48,7 @@ class ConnectHubAcceptanceTest {
         var contract = yamlMapper.readValue(request("GET", "/v3/api-docs/contract.yaml", null, null, 200), java.util.Map.class);
         assertEquals(actual, yaml);
         assertEquals(contract.get("paths"), actual.get("paths"));
-        assertEquals(14, ((java.util.Map<?, ?>) actual.get("paths")).size());
+        assertEquals(15, ((java.util.Map<?, ?>) actual.get("paths")).size());
         assertEquals(contract.get("components"), actual.get("components"));
         assertEquals(contract.get("security"), actual.get("security"));
     }
@@ -87,6 +87,24 @@ class ConnectHubAcceptanceTest {
                 }
             }
         }
+    }
+
+    @Test
+    void validatesReferralCodesBeforeRegistrationWithoutChangingData() throws Exception {
+        var known = new JSONObject(request("GET", "/api/referrals/validate?code=DEMO0001", null, null, 200));
+        assertTrue(known.getBoolean("valid"));
+        assertEquals(1, known.length());
+        var unknown = new JSONObject(request("GET", "/api/referrals/validate?code=ZZZZ9999", null, null, 200));
+        assertFalse(unknown.getBoolean("valid"));
+        assertEquals(1, unknown.length());
+        for (String query : java.util.List.of("", "?code=", "?code=ABC123", "?code=demo0001", "?code=DEMO0001%0A")) {
+            request("GET", "/api/referrals/validate" + query, null, null, 400);
+        }
+        assertCount(5, "SELECT count(*) FROM users");
+        assertCount(0, "SELECT count(*) FROM users WHERE inviter_id IS NOT NULL");
+        var registered = register(INVITED);
+        assertEquals("U1", registered.getString("inviterId"));
+        assertTrue(new JSONObject(request("GET", "/api/referrals/validate?code=" + registered.getString("referralCode"), null, null, 200)).getBoolean("valid"));
     }
 
     @Test

@@ -1,6 +1,6 @@
 import { request } from './client';
 import type { User, Profile, Registered, Page, Incoming, Outgoing, Status } from './types';
-import { isUser, isProfile, isRegistered, isCode, isIncoming, isOutgoing, isSent, isUsers, pageValidator } from './validation';
+import { isObject, isUser, isProfile, isRegistered, isCode, isIncoming, isOutgoing, isSent, isUsers, pageValidator } from './validation';
 export function pageUrl(path: string, page: number, size: number, status?: Status) {
     const p = new URLSearchParams({ page: String(page), size: String(size) });
     if (status)
@@ -11,6 +11,9 @@ export const api = {
     login: (login: string) => request<User>('/api/login', undefined, { method: 'POST', body: JSON.stringify({ login }) }, false, isUser),
     me: (id: string, signal?: AbortSignal) => request<Profile>('/api/me', id, { signal }, false, isProfile),
     register: (login: string, referralCode?: string) => request<Registered>('/api/users', undefined, { method: 'POST', body: JSON.stringify({ login, ...(referralCode ? { referralCode } : {}) }) }, false, isRegistered),
+    validateReferral: (code: string, signal?: AbortSignal) => request<{ valid: boolean }>(
+        '/api/referrals/validate?' + new URLSearchParams({ code }), undefined, { signal }, false,
+        (value): value is { valid: boolean } => isObject(value) && typeof value.valid === 'boolean'),
     code: (id: string, signal?: AbortSignal) => request<{
         referralCode: string;
     }>('/api/me/referral-code', id, { signal }, false, isCode),

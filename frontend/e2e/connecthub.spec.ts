@@ -101,7 +101,7 @@ test('registration, duplicate login, session restoration and logout', async ({ p
     const duplicate = page.waitForResponse(r => new URL(r.url()).pathname === '/api/users' && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click();
     expect((await duplicate).status()).toBe(409);
-    await expect(page.getByText('Этот логин уже занят.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Учётная запись с таким логином уже существует.', { exact: true })).toBeVisible();
     await signIn(page, login);
     await page.goto('/profile');
     await expect(page.getByText('Вы зарегистрировались самостоятельно, без реферального приглашения.', { exact: true })).toBeVisible();
@@ -139,6 +139,7 @@ test('referral link, inviter profile and referral list', async ({ page, request 
     const login = unique('invitee');
     await page.goto('/join?ref=' + inviter.referralCode);
     await expect(page.getByRole('textbox', { name: 'Реферальный код', exact: true })).toHaveValue(inviter.referralCode);
+    await expect(page.getByText('Реферальный код действителен.', { exact: true })).toBeVisible();
     await register(page, login);
     await page.goto('/profile');
     await expect(page.getByText(inviter.login, { exact: true })).toBeVisible();
@@ -219,6 +220,7 @@ test('invalid login, public diagnostics and theme', async ({ page }) => {
     await expect(page.getByText('Пользователь не найден. Проверьте логин или ID.', { exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'О сервисе', exact: true }).click();
     await expect(heading(page, 'О сервисе')).toBeVisible();
+    await expect(page.getByText('ConnectHub — сервис друзей и реферальных приглашений', { exact: true })).toBeVisible();
     await expect(page.getByText('Сервис работает', { exact: true })).toBeVisible();
     await expect(page.getByText('Время работы', { exact: true })).toBeVisible();
     const healthCard = page.locator('.MuiCard-root').filter({ has: page.getByRole('heading', { name: 'Состояние приложения · Health Check', exact: true }) });
@@ -349,14 +351,23 @@ test('E2E-08 unknown referral code prevents registration', async ({ page, reques
     const name = unique('bad_ref');
     // A random valid-format code, expected to be absent from the isolated test database.
     const invalid = randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase();
-    await page.goto('/register');
+    let registrationCalls = 0;
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/users' && r.method() === 'POST') registrationCalls++; });
+    await page.goto('/join?ref=' + invalid);
+    const button = page.getByRole('button', { name: 'Зарегистрироваться', exact: true });
+    await expect(page.getByText('Некорректный реферальный код.', { exact: true })).toBeVisible();
+    await expect(button).toBeDisabled();
     await loginField(page).fill(name);
-    await page.getByRole('textbox', { name: 'Реферальный код', exact: true }).fill(invalid);
-    const reply = page.waitForResponse(r => new URL(r.url()).pathname === '/api/users' && r.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click();
-    expect((await reply).status()).toBe(400);
-    await expect(page.getByText('Реферальный код не найден.', { exact: true })).toBeVisible();
+    const field = page.getByRole('textbox', { name: 'Реферальный код', exact: true });
+    await field.fill('');
+    await expect(button).toBeEnabled();
+    await field.fill(invalid);
+    await expect(button).toBeDisabled();
+    await expect(page.getByText('Некорректный реферальный код.', { exact: true })).toBeVisible();
+    expect(registrationCalls).toBe(0);
     expect((await request.post('/api/login', { data: { login: name } })).status()).toBe(404);
+    // The server remains authoritative even when the UI is bypassed.
+    expect((await request.post('/api/users', { data: { login: name, referralCode: invalid } })).status()).toBe(400);
 });
 
 test('E2E-09 validates login and referral format before sending', async ({ page }) => {
@@ -372,9 +383,33 @@ test('E2E-09 validates login and referral format before sending', async ({ page 
     await expect(page.getByText(/Укажите логин: от 1 до 255/)).toBeVisible();
     await loginField(page).fill(unique('valid'));
     await page.getByRole('textbox', { name: 'Реферальный код', exact: true }).fill('bad');
-    await button.click();
-    await expect(page.getByText(/Реферальный код должен содержать 8/)).toBeVisible();
+    await expect(page.getByText('Некорректный реферальный код.', { exact: true })).toBeVisible();
+    await expect(button).toBeDisabled();
+    await page.goto('/join?ref=bad');
+    await expect(page.getByText('Некорректный реферальный код.', { exact: true })).toBeVisible();
+    await expect(button).toBeDisabled();
     expect(registrationCalls).toBe(0);
+});
+
+test('referral check fails closed, retries and checks edited codes', async ({ page, request }) => {
+    const inviter = await makeUser(request);
+    await page.route('**/api/referrals/validate?*', async route => {
+        await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+    });
+    await page.goto('/join?ref=' + inviter.referralCode);
+    const button = page.getByRole('button', { name: 'Зарегистрироваться', exact: true });
+    await expect(page.getByText('Не удалось проверить реферальный код.', { exact: true })).toBeVisible();
+    await expect(button).toBeDisabled();
+    await page.unroute('**/api/referrals/validate?*');
+    await page.getByRole('button', { name: 'Повторить проверку' }).click();
+    await expect(page.getByText('Реферальный код действителен.', { exact: true })).toBeVisible();
+    await expect(button).toBeEnabled();
+    const field = page.getByRole('textbox', { name: 'Реферальный код', exact: true });
+    await field.fill('ZZZZ9999');
+    await expect(button).toBeDisabled();
+    await expect(page.getByText('Некорректный реферальный код.', { exact: true })).toBeVisible();
+    await field.fill(inviter.referralCode);
+    await expect(button).toBeEnabled();
 });
 
 test('E2E-10 friendship deletion preserves referral history', async ({ page, request }) => {
@@ -397,25 +432,97 @@ test('E2E-10 friendship deletion preserves referral history', async ({ page, req
 test('E2E-11 repeated and reciprocal requests are handled correctly', async ({ page, request }) => {
     const a = await makeUser(request), b = await makeUser(request);
     const first = await sendApi(request, a.id, b.id);
+    // Preserve direct API contract coverage even though the UI now prevents these requests.
+    const repeated = await request.post('/api/friend-requests', { headers: { 'X-User-Id': a.id }, data: { recipientId: b.id } });
+    expect(repeated.status()).toBe(200);
+    expect(await repeated.json()).toMatchObject({ id: first, status: 'pending' });
+    const conflict = await request.post('/api/friend-requests', { headers: { 'X-User-Id': b.id }, data: { recipientId: a.id } });
+    expect(conflict.status()).toBe(409);
+
+    let posts = 0;
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/friend-requests' && r.method() === 'POST') posts++; });
     await signIn(page, a.login);
-    const repeated = page.waitForResponse(r => new URL(r.url()).pathname === '/api/friend-requests' && r.request().method() === 'POST');
-    await send(page, b.login);
-    expect(await (await repeated).json()).toMatchObject({ id: first, status: 'pending' });
+    let dialog = await findFriend(page, b.login);
+    await expect(dialog.getByRole('button', { name: 'Заявка отправлена', exact: true })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Отправить заявку', exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
     await page.goto('/requests?tab=outgoing');
     await expect(userRow(page, b.login)).toHaveCount(1);
     await signOut(page); await signIn(page, b.login);
-    await page.goto('/friends');
-    await page.getByRole('button', { name: 'Добавить друга', exact: true }).first().click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByRole('textbox', { name: 'Логин или ID', exact: true }).fill(a.login);
-    await dialog.getByRole('button', { name: 'Найти', exact: true }).click();
-    const conflict = page.waitForResponse(r => new URL(r.url()).pathname === '/api/friend-requests' && r.request().method() === 'POST');
-    await dialog.getByRole('button', { name: 'Отправить заявку', exact: true }).click();
-    expect((await conflict).status()).toBe(409);
-    await expect(page.getByText('Встречная заявка уже ожидает решения.', { exact: true })).toBeVisible();
+    dialog = await findFriend(page, a.id);
+    await expect(dialog.getByRole('button', { name: 'Есть входящая заявка', exact: true })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Отправить заявку', exact: true })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
     await page.goto('/requests');
     await expect(userRow(page, a.login)).toHaveCount(1);
+    expect(posts).toBe(0);
+});
+
+async function findFriend(page: Page, term: string) {
+    await page.goto('/friends');
+    await page.getByRole('button', { name: 'Добавить друга', exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: 'Логин или ID', exact: true }).fill(term);
+    await dialog.getByRole('button', { name: 'Найти', exact: true }).click();
+    return dialog;
+}
+
+test('existing friends cannot receive another request; removal makes a new request available', async ({ page, request }) => {
+    const actor = await makeUser(request), friend = await makeUser(request);
+    await friendApi(request, actor.id, friend.id);
+    await signIn(page, actor.login);
+    let posts = 0;
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/friend-requests' && r.method() === 'POST') posts++; });
+    const dialog = await findFriend(page, friend.login);
+    await expect(dialog.getByRole('button', { name: 'Уже в друзьях', exact: true })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Отправить заявку', exact: true })).toHaveCount(0);
+    // Re-search by ID in the same dialog.
+    await dialog.getByRole('textbox', { name: 'Логин или ID', exact: true }).fill(friend.id);
+    await dialog.getByRole('button', { name: 'Найти', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Уже в друзьях', exact: true })).toBeDisabled();
+    expect(posts).toBe(0);
+    await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await removeFriend(page, friend.login);
+    await expect(userRow(page, friend.login)).toHaveCount(0);
+    const again = await findFriend(page, friend.id);
+    await expect(again.getByRole('button', { name: 'Отправить заявку', exact: true })).toBeEnabled();
+    await again.getByRole('button', { name: 'Отправить заявку', exact: true }).click();
+    await expect(again.getByRole('button', { name: 'Заявка отправлена', exact: true })).toBeDisabled();
+    expect(posts).toBe(1);
+});
+
+test('friend eligibility waits for all pages and fails closed until retry', async ({ page, request }) => {
+    const actor = await makeUser(request), friend = await makeUser(request);
+    await friendApi(request, actor.id, friend.id);
+    await signIn(page, actor.login);
+    await page.goto('/friends');
+    const rows = Array.from({ length: 100 }, (_, i) => ({ id: `fixture-${i}`, login: `fixture-${i}` }));
+    let fail = true;
+    let secondPageCalls = 0;
+    await page.route('**/api/me/friends?**', async route => {
+        const params = new URL(route.request().url()).searchParams;
+        if (params.get('size') !== '100') return route.continue();
+        const index = Number(params.get('page'));
+        if (index === 1) {
+            secondPageCalls++;
+            if (fail) return route.fulfill({ status: 503, json: { detail: 'Unavailable' } });
+        }
+        return route.fulfill({ status: 200, json: { items: index === 0 ? rows : [{ id: friend.id, login: friend.login }], total: 101, page: index, size: 100 } });
+    });
+    let posts = 0;
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/friend-requests' && r.method() === 'POST') posts++; });
+    await page.getByRole('button', { name: 'Добавить друга', exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: 'Логин или ID', exact: true }).fill(friend.login);
+    await dialog.getByRole('button', { name: 'Найти', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Не удалось проверить', exact: true })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Отправить заявку', exact: true })).toHaveCount(0);
+    expect(secondPageCalls).toBeGreaterThan(0);
+    fail = false;
+    await dialog.getByRole('button', { name: 'Повторить', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Уже в друзьях', exact: true })).toBeDisabled();
+    expect(secondPageCalls).toBeGreaterThan(1);
+    expect(posts).toBe(0);
 });
 
 test('E2E-12 outgoing filters cover all four statuses', async ({ page, request }) => {
