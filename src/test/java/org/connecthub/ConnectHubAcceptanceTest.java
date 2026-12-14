@@ -443,7 +443,7 @@ class ConnectHubAcceptanceTest {
         assertEquals(0, page("/api/me/friend-requests/outgoing?status=pending", "U2").getInt("total"));
         assertEquals(1, page("/api/me/friend-requests/outgoing?status=accepted", "U2").getInt("total"));
         assertEquals("U3", page("/api/me/friends?page=0&size=1", "U2").getJSONArray("items").getJSONObject(0).getString("id"));
-        assertTrue(new JSONArray(request("GET", "/api/me/friends", "U2", null, 200)).length() > 0);
+        assertFalse(new JSONArray(request("GET", "/api/me/friends", "U2", null, 200)).isEmpty());
         for (String query : java.util.List.of("page=-1", "size=0", "size=101", "page=x", "page=2147483647&size=100")) {
             request("GET", "/api/me/friends?" + query, "U2", null, 400);
         }

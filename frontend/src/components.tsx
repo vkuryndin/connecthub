@@ -4,7 +4,7 @@ import ContentCopy from '@mui/icons-material/ContentCopy';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { copyText, errorText, keys, type Page, type User } from './api';
 import { useSession } from './context';
-import { EmptyIllustration, UserAvatar } from './visuals';
+import { EmptyIllustration, SearchEmptyIllustration, UserAvatar } from './visuals';
 export const rowsPerPage = [10, 20, 50, 100];
 export function usePaging() { const [page, setPage] = useState(0); const [size, setSize] = useState(20); return { page, size, setPage, setSize: (s: number) => { setSize(s); setPage(0); } }; }
 export function PageTitle({ title, subtitle, action }: {
@@ -23,6 +23,13 @@ export function Empty({ title, detail, action, illustrated = true }: {
     action?: ReactNode;
     illustrated?: boolean;
 }) { return <Box textAlign="center" py={4} px={2}>{illustrated && <EmptyIllustration/>}<Typography variant="h6">{title}</Typography>{detail && <Typography color="text.secondary" mt={1} mb={2}>{detail}</Typography>}{action}</Box>; }
+export function SearchEmpty() {
+    return <Box textAlign="center" py={4} px={2}>
+        <SearchEmptyIllustration/>
+        <Typography variant="h6">Ничего не найдено</Typography>
+        <Typography color="text.secondary" mt={1}>Попробуйте изменить поисковый запрос или очистить поле поиска.</Typography>
+    </Box>;
+}
 export function UserCell({ user }: {
     user: User;
 }) { return <Stack direction="row" alignItems="center" spacing={1.5}><UserAvatar id={user.id} login={user.login}/><Box minWidth={0}><Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{user.login}</Typography><Typography variant="caption" color="text.secondary">{user.id}</Typography></Box></Stack>; }

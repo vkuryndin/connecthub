@@ -60,7 +60,7 @@ public class EnvironmentHealthIndicator {
     }
 
     public Health health() {
-        var runtime = new LinkedHashMap<String, Object>(timing());
+        var runtime = new LinkedHashMap<>(timing());
         runtime.put("javaVersion", System.getProperty("java.version"));
         runtime.put("os", System.getProperty("os.name"));
         runtime.put("osVersion", System.getProperty("os.version"));

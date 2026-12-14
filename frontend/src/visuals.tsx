@@ -9,6 +9,7 @@ import welcome from './assets/welcome.webp';
 import welcomeSmall from './assets/welcome-small.webp';
 import referral from './assets/referral.webp';
 import empty from './assets/empty.webp';
+import searchEmpty from './assets/search-empty.webp';
 import profile from './assets/profile.webp';
 
 const avatars = Object.entries(import.meta.glob<string>('./assets/avatars/*.webp', {
@@ -88,11 +89,18 @@ export function EmptyIllustration() {
             filter: dark ? 'brightness(.72) saturate(.85)' : 'none' }}/>;
 }
 
+export function SearchEmptyIllustration() {
+    const dark = useTheme().palette.mode === 'dark';
+    return <Box component="img" src={searchEmpty} alt="" width={540} height={414} loading="lazy" decoding="async"
+        sx={{ display: 'block', width: 'min(100%, 210px)', height: 'auto', mx: 'auto', mb: 2, borderRadius: 3,
+            filter: dark ? 'brightness(.72) saturate(.85)' : 'none' }}/>;
+}
+
 export function ProfileArtwork() {
     const dark = useTheme().palette.mode === 'dark';
-    return <Box component="img" data-testid="profile-artwork" src={profile} alt="" width={789} height={321}
-        loading="lazy" decoding="async" sx={{ display: 'block', width: '100%', height: '100%', minHeight: { xs: 150, md: 220 },
-            objectFit: 'cover', objectPosition: 'left center', borderRadius: 2,
-            filter: dark ? 'brightness(.72) saturate(.85)' : 'none',
-            maskImage: { xs: 'linear-gradient(to bottom, #000 65%, transparent 100%)', md: 'linear-gradient(to right, transparent 0%, #000 22%, #000 86%, transparent 100%)' } }}/>
+    return <Card sx={{ position: 'relative', overflow: 'hidden', minHeight: 208, bgcolor: dark ? '#292641' : '#e9e3fa' }}>
+        <Box component="img" data-testid="profile-artwork" src={profile} alt="" width={789} height={321}
+            loading="lazy" decoding="async" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover',
+                objectPosition: 'center', filter: dark ? 'brightness(.72) saturate(.85)' : 'none' }}/>
+    </Card>;
 }
