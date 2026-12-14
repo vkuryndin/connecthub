@@ -166,11 +166,11 @@ Content-Type: application/json
 > {%
     client.test("200 — Регистрация A без приглашения", function () {
         client.assert(response.status === 200, "Expected HTTP 200");
-        client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
-        client.assert(typeof response.body.referralCode === "string" && /^[A-Z0-9]{8}$/.test(response.body.referralCode));
-        client.assert(!Object.prototype.hasOwnProperty.call(response.body, "inviterId"));
-        client.assert(Object.keys(response.body).length === 2);
-        client.assert(/^[0-9a-f-]{36}$/i.test(response.headers.valueOf("X-Request-Id") || ""));
+        client.assert(typeof response.body.id === "string" && response.body.id.length > 0, "Invalid user ID");
+        client.assert(typeof response.body.referralCode === "string" && /^[A-Z0-9]{8}$/.test(response.body.referralCode), "Invalid referral code");
+        client.assert(!Object.prototype.hasOwnProperty.call(response.body, "inviterId"), "Unexpected inviterId");
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 2, "Unexpected JSON fields");
+        client.assert(/^[0-9a-f-]{36}$/i.test(response.headers.valueOf("X-Request-Id") || ""), "Invalid X-Request-Id");
         client.global.set("task04UserA", response.body.id);
         client.global.set("task04CodeA", response.body.referralCode);
     });
@@ -191,7 +191,7 @@ Content-Type: application/json
         client.assert(response.body.inviterId === client.global.get("task04UserA"));
         client.assert(response.body.id !== client.global.get("task04UserA"));
         client.assert(response.body.referralCode !== client.global.get("task04CodeA"));
-        client.assert(Object.keys(response.body).length === 3);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 3);
         client.global.set("task04UserB", response.body.id);
         client.global.set("task04CodeB", response.body.referralCode);
     });
@@ -270,7 +270,7 @@ Content-Type: application/json
         client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
         client.assert(typeof response.body.referralCode === "string" && /^[A-Z0-9]{8}$/.test(response.body.referralCode));
         client.assert(!Object.prototype.hasOwnProperty.call(response.body, "inviterId"));
-        client.assert(Object.keys(response.body).length === 2);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 2);
         client.assert(response.body.id !== client.global.get("task04UserA") && response.body.id !== client.global.get("task04UserB"));
         client.assert(response.body.referralCode !== client.global.get("task04CodeA") && response.body.referralCode !== client.global.get("task04CodeB"));
         client.global.set("task04UserC", response.body.id);
@@ -436,7 +436,7 @@ Content-Type: application/json
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
         client.assert(response.body.status === "pending");
-        client.assert(Object.keys(response.body).length === 2);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 2);
         client.global.set("task04RequestAccepted", response.body.id);
     });
 %}
@@ -454,7 +454,7 @@ Content-Type: application/json
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
         client.assert(response.body.status === "pending");
-        client.assert(Object.keys(response.body).length === 2);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 2);
         client.assert(response.body.id === client.global.get("task04RequestAccepted"));
     });
 %}
@@ -766,7 +766,7 @@ Accept: application/json, application/problem+json
     client.test("200 — B принимает заявку", function () {
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(response.body.status === "accepted");
-        client.assert(Object.keys(response.body).length === 1);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 1);
     });
 %}
 
@@ -779,7 +779,7 @@ Accept: application/json, application/problem+json
     client.test("200 — Повторное принятие", function () {
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(response.body.status === "accepted");
-        client.assert(Object.keys(response.body).length === 1);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 1);
     });
 %}
 
@@ -903,7 +903,7 @@ Accept: application/json, application/problem+json
     client.test("200 — Повторное принятие старой заявки после удаления", function () {
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(response.body.status === "accepted");
-        client.assert(Object.keys(response.body).length === 1);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 1);
     });
 %}
 
@@ -944,7 +944,7 @@ Content-Type: application/json
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
         client.assert(response.body.status === "pending");
-        client.assert(Object.keys(response.body).length === 2);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 2);
         client.assert(response.body.id !== client.global.get("task04RequestAccepted"));
         client.global.set("task04RequestRejected", response.body.id);
     });
@@ -959,7 +959,7 @@ Accept: application/json, application/problem+json
     client.test("200 — B отклоняет новую заявку", function () {
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(response.body.status === "rejected");
-        client.assert(Object.keys(response.body).length === 1);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 1);
     });
 %}
 
@@ -972,7 +972,7 @@ Accept: application/json, application/problem+json
     client.test("200 — Повторное отклонение", function () {
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(response.body.status === "rejected");
-        client.assert(Object.keys(response.body).length === 1);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 1);
     });
 %}
 
@@ -1040,7 +1040,7 @@ Content-Type: application/json
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(typeof response.body.id === "string" && response.body.id.length > 0);
         client.assert(response.body.status === "pending");
-        client.assert(Object.keys(response.body).length === 2);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 2);
         client.assert(response.body.id !== client.global.get("task04RequestAccepted") && response.body.id !== client.global.get("task04RequestRejected"));
         client.global.set("task04RequestNew", response.body.id);
     });
@@ -1055,6 +1055,6 @@ Accept: application/json, application/problem+json
     client.test("200 — Закрытие новой заявки в конце прогона", function () {
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(response.body.status === "rejected");
-        client.assert(Object.keys(response.body).length === 1);
+        client.assert(Object.keys(JSON.parse(JSON.stringify(response.body))).length === 1);
     });
 %}
