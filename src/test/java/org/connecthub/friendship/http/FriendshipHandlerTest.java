@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 
 class FriendshipHandlerTest {
     @ParameterizedTest
-    @ValueSource(strings = {"accept", "reject", "remove"})
+    @ValueSource(strings = {"accept", "reject", "cancel", "remove"})
     void rejectsEmptyPathIdBeforeCallingBusinessService(String operation) {
         var context = mock(Context.class);
         var requests = mock(Requests.class);
@@ -29,6 +29,7 @@ class FriendshipHandlerTest {
                 switch (operation) {
                     case "accept" -> handler.accept(context);
                     case "reject" -> handler.reject(context);
+                    case "cancel" -> handler.cancel(context);
                     case "remove" -> handler.remove(context);
                     default -> throw new AssertionError(operation);
                 }

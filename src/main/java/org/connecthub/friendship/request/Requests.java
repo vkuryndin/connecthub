@@ -15,4 +15,8 @@ public interface Requests {
     List<IncomingRequest> incoming(String actorId);
 
     List<OutgoingRequest> outgoing(String actorId);
+
+    void accept(String actorId, String requestId);
+    void reject(String actorId, String requestId);
+    void cancel(String actorId, String requestId);
 }

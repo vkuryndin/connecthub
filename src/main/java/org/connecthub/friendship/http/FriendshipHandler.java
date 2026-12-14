@@ -3,6 +3,7 @@ package org.connecthub.friendship.http;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import org.connecthub.config.OpenApiConfig;
+import org.connecthub.common.IdentifierRules;
 import org.connecthub.config.RequestValidator;
 import org.connecthub.friendship.connection.Friendships;
 import org.connecthub.friendship.dto.FriendRequestInput;
@@ -53,21 +54,21 @@ public final class FriendshipHandler {
     public void accept(Context ctx) {
         String actorId = currentUser.requireId(ctx);
         // Сервис проверяет получателя, состояние заявки и повторное решение.
-        friendships.accept(actorId, pathId(ctx, "requestId"));
+        requests.accept(actorId, pathId(ctx, "requestId"));
         ctx.json(new RequestDecision(RequestDecision.Status.ACCEPTED));
     }
 
     // POST /api/friend-requests/{requestId}/reject
     public void reject(Context ctx) {
         String actorId = currentUser.requireId(ctx);
-        friendships.reject(actorId, pathId(ctx, "requestId"));
+        requests.reject(actorId, pathId(ctx, "requestId"));
         ctx.json(new RequestDecision(RequestDecision.Status.REJECTED));
     }
 
     // POST /api/friend-requests/{requestId}/cancel
     public void cancel(Context ctx) {
         String actorId = currentUser.requireId(ctx);
-        friendships.cancel(actorId, pathId(ctx, "requestId"));
+        requests.cancel(actorId, pathId(ctx, "requestId"));
         ctx.json(new RequestDecision(RequestDecision.Status.CANCELLED));
     }
 
@@ -85,10 +86,10 @@ public final class FriendshipHandler {
         ctx.status(204);
     }
 
-    // Контракт задаёт строковый ID без ограничения на его формат, кроме непустого значения.
+    // ID остаётся непрозрачной строкой; проверяем только допустимый текст и длину.
     private static String pathId(Context ctx, String name) {
         String id = ctx.pathParam(name);
-        if (id.isEmpty()) {
+        if (!IdentifierRules.valid(id)) {
             throw new BadRequestResponse("Укажите корректный ID.");
         }
         return id;

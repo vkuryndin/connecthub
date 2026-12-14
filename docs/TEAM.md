@@ -18,23 +18,28 @@
 
 При принятии сервис в одной транзакции меняет статус заявки на `accepted` и добавляет пару в `friendships`. При удалении из друзей удаляется только эта пара. Статус `accepted` сохраняет историю решения, а `inviter_id` — историю приглашения. Поэтому список друзей читаем из `friendships`, а список приглашённых — из `users` по `inviter_id`.
 
+Миграция V4 добавляет индексы по `users.inviter_id`, `friend_requests.recipient_id` для открытых заявок, `friend_requests.sender_id` и `friendships.user_high_id`. Для поиска заявки по паре используется индекс `one_pending_request_per_pair`.
+
 В демоданных уже есть U1–U5. Счётчик `user_id_seq` начинается с 6, поэтому первый новый пользователь получает ID `U6`. Счётчик `request_id_seq` выдаёт номера заявок начиная с `R1`. [Миграции и демоданные](../src/main/resources/db/migration/)
 
 <a id="files"></a>
 
 ## Карта модулей
 
-Код сервиса лежит в [src/main/java/org/connecthub](../src/main/java/org/connecthub/). Модуль `user` отвечает за регистрацию и проверку пользователя, `referral` — за приглашения. В `friendship/request` находятся отправка и чтение заявок, в `friendship/connection` — решения по заявкам и управление дружбой. В каждом модуле `dto/` содержит классы запросов и ответов.
+Код сервиса лежит в [src/main/java/org/connecthub](../src/main/java/org/connecthub/). Модуль `user` отвечает за регистрацию и проверку пользователя, `referral` — за приглашения. В `friendship/request` находятся полный жизненный цикл заявок, включая решения; в `friendship/connection` — чтение и удаление дружбы. В каждом модуле `dto/` содержит классы запросов и ответов.
 
 `persistence/` — пакет для работы с базой данных. Например, `UserEntity` описывает, как поля пользователя связаны со столбцами таблицы `users`, а `UserRepository` содержит методы для поиска и сохранения пользователей. [Пример пакета](../src/main/java/org/connecthub/user/persistence/)
 
 ```text
 user/
+├── config/      UserModule.java, UserComponents.java
 ├── Accounts.java, UserLookup.java, AccountService.java
 ├── dto/
 ├── persistence/  UserEntity.java, UserRepository.java
 └── http/         UserHandler.java, CurrentUser.java, HeaderCurrentUser.java
 friendship/
+├── config/      FriendshipModule.java
+├── FriendRequestStatus.java, UserPair.java
 ├── dto/
 ├── request/
 │   ├── Requests.java, RequestService.java
@@ -44,6 +49,7 @@ friendship/
 │   └── persistence/  FriendshipEntity.java, FriendshipRepository.java
 └── http/         FriendshipHandler.java
 referral/
+├── config/      ReferralModule.java
 ├── Referrals.java, ReferralService.java
 ├── dto/
 ├── persistence/  ReferralRepository.java
@@ -56,9 +62,9 @@ referral/
 
 ## Как внести изменение
 
-1. Создайте ветку от свежего `origin/master` по [правилам разработки](DEVELOPMENT.md#branches).
+1. Создайте ветку от свежего `origin/master` по [правилам разработки](../README.md#ветки-и-pull-request).
 2. Сверьте операцию с [OpenAPI](../src/main/resources/api/openapi.yaml). Если меняется общий интерфейс, схема БД или формат ответа, сначала согласуйте изменение с теми, кто использует эту часть кода.
-3. Подключите готовый обработчик и его описание в соответствующем модуле — [UserModule](../src/main/java/org/connecthub/user/UserModule.java), [ReferralModule](../src/main/java/org/connecthub/referral/ReferralModule.java) или [FriendshipModule](../src/main/java/org/connecthub/friendship/FriendshipModule.java).
+3. Подключите готовый обработчик и его описание в соответствующем модуле — [UserModule](../src/main/java/org/connecthub/user/config/UserModule.java), [ReferralModule](../src/main/java/org/connecthub/referral/config/ReferralModule.java) или [FriendshipModule](../src/main/java/org/connecthub/friendship/config/FriendshipModule.java).
 4. Добавьте тесты и пример в [requests.http](../requests.http). Проверьте успешный ответ, отказ и состояние данных после повтора. Перед PR запустите [полную сборку](../README.md#тесты-и-http-проверки-в-разных-окружениях).
 
 <a id="acceptance"></a>

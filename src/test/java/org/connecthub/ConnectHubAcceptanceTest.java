@@ -40,6 +40,55 @@ class ConnectHubAcceptanceTest {
     }
 
     @Test
+    void publishedOpenApiMatchesAllElevenContractOperations() throws Exception {
+        var jsonMapper = new tools.jackson.databind.json.JsonMapper();
+        var yamlMapper = new tools.jackson.dataformat.yaml.YAMLMapper();
+        var actual = jsonMapper.readValue(request("GET", "/v3/api-docs", null, null, 200), java.util.Map.class);
+        var yaml = yamlMapper.readValue(request("GET", "/v3/api-docs.yaml", null, null, 200), java.util.Map.class);
+        var contract = yamlMapper.readValue(request("GET", "/v3/api-docs/contract.yaml", null, null, 200), java.util.Map.class);
+        assertEquals(actual, yaml);
+        assertEquals(contract.get("paths"), actual.get("paths"));
+        assertEquals(11, ((java.util.Map<?, ?>) actual.get("paths")).size());
+        assertEquals(contract.get("components"), actual.get("components"));
+        assertEquals(contract.get("security"), actual.get("security"));
+    }
+
+    @Test
+    void disabledDiagnosticsExposeOnlyHealthStatus() throws Exception {
+        app.close();
+        var settings = database.settings();
+        app = ConnectHubApplication.start(new org.connecthub.config.ApplicationConfig(
+                settings.databaseUrl(), settings.databaseUsername(), settings.databasePassword(),
+                settings.environment(), settings.port(), settings.migrationLocations(), false));
+        var body = new JSONObject(request("GET", "/actuator/health/environment", null, null, 200));
+        assertEquals(java.util.Set.of("status"), body.keySet());
+        assertEquals("UP", body.getString("status"));
+    }
+
+    @Test
+    void appliesLookupIndexesAndTransactionLocalTimeouts() throws Exception {
+        assertCount(4, """
+                SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema()
+                AND indexname IN ('idx_users_inviter_id', 'idx_friend_requests_recipient_pending',
+                    'idx_friend_requests_sender_id', 'idx_friendships_user_high_id')
+                """);
+        app.database().transactions().execute(session -> {
+            session.doWork(connection -> {
+                try (var statement = connection.createStatement(); var rows = statement.executeQuery("""
+                        SELECT current_setting('statement_timeout'), current_setting('lock_timeout'),
+                               current_setting('idle_in_transaction_session_timeout')
+                        """)) {
+                    assertTrue(rows.next());
+                    assertEquals("10s", rows.getString(1));
+                    assertEquals("5s", rows.getString(2));
+                    assertEquals("15s", rows.getString(3));
+                }
+            });
+            return null;
+        });
+    }
+
+    @Test
     @DisplayName("01. Повторный запрос возвращает тот же код")
     void stableCode() throws Exception {
         assertEquals("DEMO0001", code("U1"));
