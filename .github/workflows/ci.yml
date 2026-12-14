@@ -1,6 +1,8 @@
 name: CI
 on:
   push:
+    branches-ignore:
+      - badges
   pull_request:
 permissions:
   contents: read
@@ -8,6 +10,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      version: ${{ steps.badges.outputs.version }}
+      lines: ${{ steps.badges.outputs.lines }}
+      branches: ${{ steps.badges.outputs.branches }}
     env:
       RUN_INTEGRATION_TESTS: 'true'
       APP_PORT: '18081'
@@ -63,6 +69,17 @@ jobs:
             mkdir -p build/reports/frontend
             cp frontend/dist/.vite/bundle-report.json build/reports/frontend/bundle-report.json
           fi
+      - name: Generate coverage badges
+        id: badges
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/update-badges.py
+          {
+            echo "version=$(cat build/reports/badges/version.json)"
+            echo "lines=$(cat build/reports/badges/backend-lines.json)"
+            echo "branches=$(cat build/reports/badges/backend-branches.json)"
+          } >> "$GITHUB_OUTPUT"
       - name: Upload reports and distribution
         if: always()
         uses: actions/upload-artifact@v7
@@ -75,3 +92,52 @@ jobs:
             build/test-results/
             build/install/connecthub/
           if-no-files-found: warn
+
+  publish-badges:
+    needs: build
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: connecthub-badges
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: true
+      - name: Publish badges from successful master build
+        shell: bash
+        env:
+          BADGE_VERSION: ${{ needs.build.outputs.version }}
+          BADGE_LINES: ${{ needs.build.outputs.lines }}
+          BADGE_BRANCHES: ${{ needs.build.outputs.branches }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/master
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+            echo 'A newer master commit exists; skipping stale badges.'
+            exit 0
+          fi
+          test -n "$BADGE_VERSION" && test -n "$BADGE_LINES" && test -n "$BADGE_BRANCHES"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          existing=$(git ls-remote --heads origin refs/heads/badges)
+          if [ -n "$existing" ]; then
+            git fetch --no-tags origin refs/heads/badges:refs/remotes/origin/badges
+            git switch -c badges refs/remotes/origin/badges
+          else
+            git switch --orphan badges
+          fi
+          printf '%s\n' "$BADGE_VERSION" > version.json
+          printf '%s\n' "$BADGE_LINES" > backend-lines.json
+          printf '%s\n' "$BADGE_BRANCHES" > backend-branches.json
+          git add -- version.json backend-lines.json backend-branches.json
+          if git diff --cached --quiet; then
+            echo 'Badge values are unchanged.'
+            exit 0
+          fi
+          git commit -m 'Update version and backend coverage badges'
+          git push origin HEAD:refs/heads/badges
