@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
 import { Alert, Box, Button, Card, CardContent, Dialog, DialogTitle, DialogContent, DialogActions, Divider, Link, Stack, TextField, Typography } from '@mui/material';
-import Hub from '@mui/icons-material/Hub';
+import { AuthIllustration, BrandMark } from './visuals';
 import { api, errorText, validLogin, validReferral, type Registered } from './api';
 import { useSession } from './context';
 import { Copy } from './components';
@@ -9,7 +9,7 @@ function AuthCard({ title, subtitle, children }: {
     title: string;
     subtitle: string;
     children: React.ReactNode;
-}) { return <Box minHeight="calc(100dvh - 120px)" display="flex" alignItems="center" justifyContent="center" p={2}><Card sx={{ maxWidth: 460, width: '100%' }}><CardContent sx={{ p: { xs: 3, sm: 5 } }}><Stack spacing={3}><Stack alignItems="center" spacing={1}><Box sx={{ p: 1.5, borderRadius: 3, bgcolor: 'action.selected', color: 'primary.main' }}><Hub fontSize="large"/></Box><Typography variant="h5" component="h1" fontWeight={700}>{title}</Typography><Typography color="text.secondary" textAlign="center">{subtitle}</Typography></Stack>{children}</Stack></CardContent></Card></Box>; }
+}) { return <Box minHeight="calc(100dvh - 64px)" display="flex" alignItems="center" justifyContent="center" p={{ xs: 2, md: 4 }}><Box sx={{ width: '100%', maxWidth: 1320, display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1.3fr) minmax(340px,1fr)' }, alignItems: 'stretch', overflow: 'hidden', borderRadius: 4, bgcolor: t => t.palette.mode === 'dark' ? '#292641' : '#e9e3fa' }}><Box sx={{ position: 'relative', minHeight: { md: 520 }, overflow: 'hidden' }}><AuthIllustration/></Box><Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', p: { xs: 1.5, sm: 3, md: 4 } }}><Card sx={{ maxWidth: 460, width: '100%', boxShadow: 2 }}><CardContent sx={{ p: { xs: 3, sm: 5 } }}><Stack spacing={3}><Stack alignItems="center" spacing={1}><Box sx={{ p: 1.5, borderRadius: 3, bgcolor: 'action.selected', color: 'primary.main' }}><BrandMark size={44}/></Box><Typography variant="h5" component="h1" fontWeight={700}>{title}</Typography><Typography color="text.secondary" textAlign="center">{subtitle}</Typography></Stack>{children}</Stack></CardContent></Card></Box></Box></Box>; }
 export function Login() { const { login } = useSession(); const navigate = useNavigate(); const [name, setName] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); async function submit(e: FormEvent) { e.preventDefault(); if (busy)
     return; setError(''); if (!validLogin(name)) {
     setError('Укажите логин: от 1 до 255 символов, без управляющих символов.');

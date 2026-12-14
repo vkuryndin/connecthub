@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Avatar, Box, Button, Card, CardContent, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Typography } from '@mui/material';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { copyText, errorText, keys, type Page, type User } from './api';
 import { useSession } from './context';
+import { EmptyIllustration, UserAvatar } from './visuals';
 export const rowsPerPage = [10, 20, 50, 100];
 export function usePaging() { const [page, setPage] = useState(0); const [size, setSize] = useState(20); return { page, size, setPage, setSize: (s: number) => { setSize(s); setPage(0); } }; }
 export function PageTitle({ title, subtitle, action }: {
@@ -16,14 +17,15 @@ export function Failure({ error, retry }: {
     error: unknown;
     retry?: () => void;
 }) { return <Alert severity="error" action={retry ? <Button color="inherit" size="small" onClick={retry}>Повторить</Button> : undefined}>{errorText(error)}</Alert>; }
-export function Empty({ title, detail, action }: {
+export function Empty({ title, detail, action, illustrated = true }: {
     title: string;
     detail?: string;
     action?: ReactNode;
-}) { return <Box textAlign="center" py={5} px={2}><Typography variant="h6">{title}</Typography>{detail && <Typography color="text.secondary" mt={1} mb={2}>{detail}</Typography>}{action}</Box>; }
+    illustrated?: boolean;
+}) { return <Box textAlign="center" py={4} px={2}>{illustrated && <EmptyIllustration/>}<Typography variant="h6">{title}</Typography>{detail && <Typography color="text.secondary" mt={1} mb={2}>{detail}</Typography>}{action}</Box>; }
 export function UserCell({ user }: {
     user: User;
-}) { return <Stack direction="row" alignItems="center" spacing={1.5}><Avatar sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', width: 36, height: 36, fontSize: 16 }}>{Array.from(user.login)[0]?.toUpperCase() || '?'}</Avatar><Box minWidth={0}><Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{user.login}</Typography><Typography variant="caption" color="text.secondary">{user.id}</Typography></Box></Stack>; }
+}) { return <Stack direction="row" alignItems="center" spacing={1.5}><UserAvatar id={user.id} login={user.login}/><Box minWidth={0}><Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{user.login}</Typography><Typography variant="caption" color="text.secondary">{user.id}</Typography></Box></Stack>; }
 export function Copy({ value, label = 'Копировать' }: {
     value: string;
     label?: string;
