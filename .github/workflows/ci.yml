@@ -1,15 +1,28 @@
 name: CI
 on:
   push:
+    branches-ignore:
+      - badges
   pull_request:
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.badges.outputs.version }}
+      lines: ${{ steps.badges.outputs.lines }}
+      branches: ${{ steps.badges.outputs.branches }}
     env:
       RUN_INTEGRATION_TESTS: 'true'
+      APP_PORT: '18081'
+      APP_BIND_ADDRESS: '127.0.0.1'
+      APP_ENV: ci
+      APP_DIAGNOSTICS_ENABLED: 'true'
+      DB_PORT: '55433'
+      DB_USERNAME: ciuser
+      DB_PASSWORD: ci-frontend-ephemeral
     steps:
       - uses: actions/checkout@v7
         with:
@@ -23,13 +36,108 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon clean build jacocoTestReport
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Test frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Build and start isolated application
+        run: docker compose -p connecthub-ci -f compose.yml up --build -d --wait --wait-timeout 240
+      - name: Frontend end-to-end tests
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:18081
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/chromium
+        run: npm run test:e2e -- --output=test-results/chromium
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose -p connecthub-ci -f compose.yml logs --tail=200
+      - name: Remove temporary containers and database
+        if: always()
+        run: docker compose -p connecthub-ci -f compose.yml down -v --remove-orphans
+      - name: Collect frontend bundle report
+        if: always()
+        run: |
+          if [ -f frontend/dist/.vite/bundle-report.json ]; then
+            mkdir -p build/reports/frontend
+            cp frontend/dist/.vite/bundle-report.json build/reports/frontend/bundle-report.json
+          fi
+      - name: Generate coverage badges
+        id: badges
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/update-badges.py
+          {
+            echo "version=$(cat build/reports/badges/version.json)"
+            echo "lines=$(cat build/reports/badges/backend-lines.json)"
+            echo "branches=$(cat build/reports/badges/backend-branches.json)"
+          } >> "$GITHUB_OUTPUT"
       - name: Upload reports and distribution
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ci-reports
           path: |
+            frontend/playwright-report/
+            frontend/test-results/
             build/reports/
             build/test-results/
             build/install/connecthub/
           if-no-files-found: warn
+
+  publish-badges:
+    needs: build
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: connecthub-badges
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: true
+      - name: Publish badges from successful master build
+        shell: bash
+        env:
+          BADGE_VERSION: ${{ needs.build.outputs.version }}
+          BADGE_LINES: ${{ needs.build.outputs.lines }}
+          BADGE_BRANCHES: ${{ needs.build.outputs.branches }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/master
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+            echo 'A newer master commit exists; skipping stale badges.'
+            exit 0
+          fi
+          test -n "$BADGE_VERSION" && test -n "$BADGE_LINES" && test -n "$BADGE_BRANCHES"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          existing=$(git ls-remote --heads origin refs/heads/badges)
+          if [ -n "$existing" ]; then
+            git fetch --no-tags origin refs/heads/badges:refs/remotes/origin/badges
+            git switch -c badges refs/remotes/origin/badges
+          else
+            git switch --orphan badges
+          fi
+          printf '%s\n' "$BADGE_VERSION" > version.json
+          printf '%s\n' "$BADGE_LINES" > backend-lines.json
+          printf '%s\n' "$BADGE_BRANCHES" > backend-branches.json
+          git add -- version.json backend-lines.json backend-branches.json
+          if git diff --cached --quiet; then
+            echo 'Badge values are unchanged.'
+            exit 0
+          fi
+          git commit -m 'Update version and backend coverage badges'
+          git push origin HEAD:refs/heads/badges

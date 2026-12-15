@@ -40,7 +40,7 @@ class ConnectHubAcceptanceTest {
     }
 
     @Test
-    void publishedOpenApiMatchesAllElevenContractOperations() throws Exception {
+    void publishedOpenApiMatchesAllFifteenContractOperations() throws Exception {
         var jsonMapper = new tools.jackson.databind.json.JsonMapper();
         var yamlMapper = new tools.jackson.dataformat.yaml.YAMLMapper();
         var actual = jsonMapper.readValue(request("GET", "/v3/api-docs", null, null, 200), java.util.Map.class);
@@ -48,7 +48,7 @@ class ConnectHubAcceptanceTest {
         var contract = yamlMapper.readValue(request("GET", "/v3/api-docs/contract.yaml", null, null, 200), java.util.Map.class);
         assertEquals(actual, yaml);
         assertEquals(contract.get("paths"), actual.get("paths"));
-        assertEquals(11, ((java.util.Map<?, ?>) actual.get("paths")).size());
+        assertEquals(15, ((java.util.Map<?, ?>) actual.get("paths")).size());
         assertEquals(contract.get("components"), actual.get("components"));
         assertEquals(contract.get("security"), actual.get("security"));
     }
@@ -87,6 +87,24 @@ class ConnectHubAcceptanceTest {
                 }
             }
         }
+    }
+
+    @Test
+    void validatesReferralCodesBeforeRegistrationWithoutChangingData() throws Exception {
+        var known = new JSONObject(request("GET", "/api/referrals/validate?code=DEMO0001", null, null, 200));
+        assertTrue(known.getBoolean("valid"));
+        assertEquals(1, known.length());
+        var unknown = new JSONObject(request("GET", "/api/referrals/validate?code=ZZZZ9999", null, null, 200));
+        assertFalse(unknown.getBoolean("valid"));
+        assertEquals(1, unknown.length());
+        for (String query : java.util.List.of("", "?code=", "?code=ABC123", "?code=demo0001", "?code=DEMO0001%0A")) {
+            request("GET", "/api/referrals/validate" + query, null, null, 400);
+        }
+        assertCount(5, "SELECT count(*) FROM users");
+        assertCount(0, "SELECT count(*) FROM users WHERE inviter_id IS NOT NULL");
+        var registered = register(INVITED);
+        assertEquals("U1", registered.getString("inviterId"));
+        assertTrue(new JSONObject(request("GET", "/api/referrals/validate?code=" + registered.getString("referralCode"), null, null, 200)).getBoolean("valid"));
     }
 
     @Test
@@ -387,5 +405,70 @@ class ConnectHubAcceptanceTest {
         assertCount(2, "SELECT count(*) FROM friend_requests");
         assertCount(1, "SELECT count(*) FROM friend_requests WHERE id=? AND status='cancelled'", id);
         assertCount(1, "SELECT count(*) FROM friend_requests WHERE id=? AND status='pending'", newId);
+    }
+
+    @Test
+    void frontendLoginUsesExactExistingLoginWithoutChangingDatabase() throws Exception {
+        var demo = new JSONObject(request("POST", "/api/login", null, "{\"login\":\"user1\"}", 200));
+        assertEquals("U1", demo.getString("id"));
+        assertEquals("user1", demo.getString("login"));
+        assertEquals(java.util.Set.of("id", "login"), demo.keySet());
+        var registered = register("{\"login\":\"Анна\"}");
+        var loggedIn = new JSONObject(request("POST", "/api/login", null, "{\"login\":\"Анна\"}", 200));
+        assertEquals(registered.getString("id"), loggedIn.getString("id"));
+        assertEquals("Анна", loggedIn.getString("login"));
+        request("GET", "/api/me", loggedIn.getString("id"), null, 200);
+        request("POST", "/api/login", null, "{\"login\":\"U1\"}", 404);
+        request("POST", "/api/login", null, "{\"login\":\"User1\"}", 404);
+        request("POST", "/api/login", null, "{\"login\":\"missing\"}", 404);
+        request("POST", "/api/login", null, "{\"login\":\"   \"}", 400);
+        assertCount(6, "SELECT count(*) FROM users");
+    }
+
+    @Test
+    void frontendProfileAndExactSearch() throws Exception {
+        var user = register(INVITED);
+        String id = user.getString("id");
+        var profile = new JSONObject(request("GET", "/api/me", id, null, 200));
+        assertEquals("user6", profile.getString("login"));
+        assertEquals("U1", profile.getString("inviterId"));
+        assertEquals("user1", profile.getString("inviterLogin"));
+        assertEquals("U2", new JSONArray(request("GET", "/api/users/search?q=user2", id, null, 200)).getJSONObject(0).getString("id"));
+        assertEquals(1, new JSONArray(request("GET", "/api/users/search?q=U2", id, null, 200)).length());
+        assertTrue(new JSONArray(request("GET", "/api/users/search?q=user6", id, null, 200)).isEmpty());
+        assertTrue(new JSONArray(request("GET", "/api/users/search?q=not_found", id, null, 200)).isEmpty());
+        request("GET", "/api/users/search?q=", id, null, 400);
+        request("GET", "/api/me", "unknown", null, 401);
+    }
+
+    @Test
+    void frontendPagesKeepLegacyContractsAndLimitRows() throws Exception {
+        register(INVITED);
+        register("{\"login\":\"user7\",\"referralCode\":\"DEMO0001\"}");
+        var first = page("/api/me/referrals?page=0&size=1", "U1");
+        var second = page("/api/me/referrals?page=1&size=1", "U1");
+        assertEquals(2, first.getInt("total"));
+        assertEquals(1, first.getJSONArray("items").length());
+        assertNotEquals(first.getJSONArray("items").getJSONObject(0).getString("id"), second.getJSONArray("items").getJSONObject(0).getString("id"));
+        assertTrue(page("/api/me/referrals?page=2&size=1", "U1").getJSONArray("items").isEmpty());
+        assertEquals(2, new JSONObject(request("GET", "/api/me/referrals", "U1", null, 200)).getJSONArray("users").length());
+        String rid = new JSONObject(request("POST", "/api/friend-requests", "U2", "{\"recipientId\":\"U3\"}", 200)).getString("id");
+        var incoming = page("/api/me/friend-requests/incoming?page=0&size=1", "U3");
+        assertEquals("user2", incoming.getJSONArray("items").getJSONObject(0).getString("senderLogin"));
+        var outgoing = page("/api/me/friend-requests/outgoing?page=0&size=1&status=pending", "U2");
+        assertEquals("user3", outgoing.getJSONArray("items").getJSONObject(0).getString("recipientLogin"));
+        request("POST", "/api/friend-requests/" + rid + "/accept", "U3", null, 200);
+        assertEquals(0, page("/api/me/friend-requests/outgoing?status=pending", "U2").getInt("total"));
+        assertEquals(1, page("/api/me/friend-requests/outgoing?status=accepted", "U2").getInt("total"));
+        assertEquals("U3", page("/api/me/friends?page=0&size=1", "U2").getJSONArray("items").getJSONObject(0).getString("id"));
+        assertFalse(new JSONArray(request("GET", "/api/me/friends", "U2", null, 200)).isEmpty());
+        for (String query : java.util.List.of("page=-1", "size=0", "size=101", "page=x", "page=2147483647&size=100")) {
+            request("GET", "/api/me/friends?" + query, "U2", null, 400);
+        }
+        request("GET", "/api/me/friend-requests/outgoing?status=invalid", "U2", null, 400);
+    }
+
+    private JSONObject page(String path, String user) throws Exception {
+        return new JSONObject(request("GET", path, user, null, 200));
     }
 }

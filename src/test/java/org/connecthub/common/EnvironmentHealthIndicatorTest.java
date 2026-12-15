@@ -19,8 +19,7 @@ class EnvironmentHealthIndicatorTest {
 
     @Test
     void reportsRuntimeAndDatabaseDetails() throws Exception {
-        Map<String, Object> database = Map.of("name", "connecthub_test", "version", "19.0",
-                "server_address", "172.18.0.2", "server_port", 5432, "client_address", "172.18.0.3");
+        
         var connection = mock(Connection.class);
         var statement = mock(PreparedStatement.class);
         var rows = mock(ResultSet.class);
@@ -28,16 +27,31 @@ class EnvironmentHealthIndicatorTest {
         when(connection.prepareStatement(anyString())).thenReturn(statement);
         when(statement.executeQuery()).thenReturn(rows);
         when(rows.next()).thenReturn(true);
-        when(rows.getObject(anyString())).thenAnswer(invocation -> database.get(invocation.getArgument(0, String.class)));
+        when(rows.getString("version")).thenReturn("19.0 (Debian)");
+        when(rows.getObject("name")).thenReturn("connecthub");
+        when(rows.getObject("server_address")).thenReturn("192.168.1.2");
+        when(rows.getObject("server_port")).thenReturn(5432);
+        when(rows.getObject("client_address")).thenReturn("192.168.1.3");
         var health = indicator.health();
         assertEquals("UP", health.status());
         assertEquals(TEST_VERSION, health.details().get("version"));
         assertEquals("connecthub", health.details().get("application"));
-        assertEquals(database, health.details().get("database"));
+        var database = (Map<?, ?>) health.details().get("database");
+        assertEquals("UP", database.get("status"));
+        assertEquals("19.0 (Debian)", database.get("version"));
+        assertEquals("connecthub", database.get("name"));
+        assertEquals("192.168.1.2", database.get("server_address"));
+        assertEquals(5432, database.get("server_port"));
+        assertEquals("192.168.1.3", database.get("client_address"));
+        assertTrue((Long) database.get("latencyMs") >= 0);
         Map<?, ?> runtime = (Map<?, ?>) health.details().get("runtime");
         assertEquals("test", runtime.get("environment"));
-        assertNotNull(runtime.get("hostname"));
-        assertNotNull(runtime.get("ipAddresses"));
+        assertFalse(runtime.get("hostname").toString().isBlank());
+        assertInstanceOf(java.util.List.class, runtime.get("ipAddresses"));
+        assertEquals(System.getProperty("os.name"), runtime.get("os"));
+        assertEquals(System.getProperty("os.version"), runtime.get("osVersion"));
+        assertEquals(System.getProperty("os.arch"), runtime.get("architecture"));
+        assertNotNull(runtime.get("uptimeMs"));
         assertNotNull(runtime.get("javaVersion"));
         verify(connection).close();
         verify(statement).close();

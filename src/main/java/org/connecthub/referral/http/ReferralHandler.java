@@ -10,7 +10,7 @@ import java.util.Objects;
 
 /**
  * Обработчик HTTP-запросов, связанных с реферальной системой.
- *
+ * <p>
  * Определяет текущего пользователя через CurrentUser,
  * делегирует выполнение операций сервису и возвращает JSON-ответ.
  */
@@ -32,7 +32,8 @@ public final class ReferralHandler {
     // GET /api/me/referrals
     public void referrals(Context ctx) {
         String actorId = currentUser.requireId(ctx);
-        ctx.json(referrals.referrals(actorId));
+        var page = org.connecthub.common.PageRequest.parse(ctx.queryParam("page"), ctx.queryParam("size"));
+        ctx.json(page == null ? referrals.referrals(actorId) : referrals.referrals(actorId, page));
     }
 
     /**

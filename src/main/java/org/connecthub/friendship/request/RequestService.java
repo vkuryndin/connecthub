@@ -1,5 +1,11 @@
 package org.connecthub.friendship.request;
 
+import org.connecthub.friendship.dto.IncomingRequestDetails;
+import org.connecthub.friendship.dto.OutgoingRequestDetails;
+
+import org.connecthub.common.Page;
+import org.connecthub.common.PageRequest;
+
 import org.connecthub.common.TransactionManager;
 import org.connecthub.common.exception.ServiceFailure;
 import org.connecthub.friendship.UserPair;
@@ -172,5 +178,20 @@ public final class RequestService implements Requests {
             throw new ServiceFailure(FORBIDDEN, "Эта заявка адресована другому пользователю.");
         }
         return request;
+    }
+
+    @Override
+    public Page<IncomingRequestDetails> incoming(String actorId, PageRequest page) {
+        return transactions.execute(session -> repository.incoming(session, actorId, page));
+    }
+
+    @Override
+    public Page<OutgoingRequestDetails> outgoing(String actorId, PageRequest page, String status) {
+        if (status != null && java.util.Arrays.stream(org.connecthub.friendship.FriendRequestStatus.values())
+                .noneMatch(value -> value.value().equals(status))) {
+            throw new org.connecthub.common.exception.ServiceFailure(
+                    org.connecthub.common.exception.ServiceFailure.Reason.INVALID_INPUT, "Invalid request status");
+        }
+        return transactions.execute(session -> repository.outgoing(session, actorId, page, status));
     }
 }

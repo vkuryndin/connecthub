@@ -1,8 +1,23 @@
 # ConnectHub
 
-ConnectHub — учебный проект по кейсу «Сервис друзей и реферальных приглашений». Сервис предназначен для регистрации пользователей, учёта реферальных приглашений и управления дружескими связями. Реферальная история сохраняется независимо от дружеских отношений.
+[![CI](https://github.com/vkuryndin/connecthub/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/vkuryndin/connecthub/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fvkuryndin%2Fconnecthub%2Fbadges%2Fversion.json)](VERSION)
+[![Backend line coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fvkuryndin%2Fconnecthub%2Fbadges%2Fbackend-lines.json)](https://github.com/vkuryndin/connecthub/actions/workflows/ci.yml)
+[![Backend branch coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fvkuryndin%2Fconnecthub%2Fbadges%2Fbackend-branches.json)](https://github.com/vkuryndin/connecthub/actions/workflows/ci.yml)
+[![Java](https://img.shields.io/badge/Java-17-orange)](build.gradle.kts)
 
-[Запуск](#варианты-работы-с-проектом) · [API](#api) · [Тестирование](#тестирование) · [Схема БД](docs/TEAM.md#database) · [Правила разработки](#правила-разработки)
+ConnectHub — учебный проект по кейсу «Сервис друзей и реферальных приглашений». Сервис поддерживает регистрацию, реферальные приглашения, заявки в друзья и управление дружескими связями. Удаление дружбы сохраняет историю приглашений.
+
+[Запуск](#варианты-работы-с-проектом) · [Архитектура](#архитектура) · [API](#api) · [Тестирование](#тестирование) · [AWS](#развёртывание-на-aws) · [Правила разработки](#правила-разработки)
+
+## Условия задания и ограничения
+
+- Backend реализован на Java 17 с REST API и реляционной БД. По ТЗ запрещены Spring Framework, Spring Boot, Quarkus, Micronaut и аналогичные комплексные серверные фреймворки. Используются Javalin и специализированные библиотеки.
+- Полноценная аутентификация отсутствует согласно условиям учебного прототипа. Вход по логину возвращает ID пользователя; `X-User-Id` имитирует установленную личность. Клиент может подставить чужой ID. Сервер проверяет существование пользователя и права на конкретную операцию.
+- Внешние системы и пользовательский интерфейс по ТЗ не требуются. Приложение работает локально; frontend добавлен командой для удобства работы и демонстрации.
+- Стенд предназначен для команды, проверяющих и синтетических данных. Промышленная эксплуатация потребует аутентификации, HTTPS, ограничения доступа и частоты запросов.
+- Расширенная диагностика доступна без входа и включена по умолчанию. На стенде с открытым сетевым доступом ограничьте доступ к нему либо задайте `APP_DIAGNOSTICS_ENABLED=false`.
+- Старые вызовы списков без параметров сохраняют исходный формат и возвращают весь список. Frontend использует ограниченные страницы. Поиск по спискам выполняется в браузере; при большом объёме данных потребуется серверный поиск.
 
 ## Технологический стек
 
@@ -13,97 +28,176 @@ ConnectHub — учебный проект по кейсу «Сервис дру
 | Валидация | Hibernate Validator 9.1.6.Final, Jakarta Validation |
 | Логирование | SLF4J 2.0.20, Logback 1.6.8 |
 | API и диагностика | OpenAPI 3.1, Swagger UI 5.35.1, HTTP-эндпоинты диагностики |
-| Frontend | Статический HTML, CSS, JavaScript, Nginx 1.30.8 (Alpine) |
+| Frontend | React 19.3.1, TypeScript 5.9.3, Material UI 7.3.11, React Router 7.18.7, TanStack Query 5.108.7, Vite 7.3.8, Nginx 1.30.8 (Alpine) |
 | Сборка | Gradle 9.9.3, Kotlin DSL |
-| Тестирование | JUnit 6.1.3, Mockito 5.24.0, Testcontainers 2.0.5, JaCoCo 0.8.16 |
+| Тестирование | JUnit 6.1.3, Mockito 5.24.0, Testcontainers 2.0.5, JaCoCo 0.8.16, Vitest 4.1.12, Playwright 1.66.0 |
 | Анализ кода и зависимостей | GitHub CodeQL, OWASP Dependency-Check 13.0.0 |
 | Инфраструктура | Docker, Docker Compose, GitHub Actions, GHCR, AWS EC2 |
 
 ## Архитектура
 
-Backend — модульный монолит на Java 17 и Javalin с REST API и одной базой PostgreSQL. Spring Framework и Spring Boot не используются. Функциональность разделена на пакеты `user`, `referral` и `friendship`. HTTP-обработчики принимают запросы, сервисы реализуют бизнес-логику, репозитории работают с Hibernate Session. Зависимости передаются через конструкторы. Классы сборки модулей находятся в отдельных пакетах `user.config`, `friendship.config`, `referral.config`. Один комплект `AccountService`, `UserRepository` и `CurrentUser` используется всеми модулями приложения.
+Backend — модульный монолит на Java 17 и Javalin. Frontend — React SPA. В Docker-окружении браузер обращается к API через Nginx. Данные хранятся в PostgreSQL.
 
-`RequestService` управляет отправкой, чтением и всеми решениями по заявкам. `FriendshipService` читает и удаляет существующие дружеские связи. При принятии заявки `RequestService` использует оба репозитория в одной транзакции. `UserPair` определяет порядок ID в паре, `FriendRequestStatus` задаёт значения статусов.
+```mermaid
+flowchart LR
+    B[Браузер] --> N["Nginx · React SPA"]
+    N -->|REST API, диагностика, Swagger| J["Javalin backend"]
+    J -->|Hibernate ORM · JDBC| P[(PostgreSQL)]
+```
 
-Общая инфраструктура обеспечивает управление транзакциями, валидацию, обработку ошибок, логирование, подключение модулей и формирование OpenAPI. Flyway выполняет миграции при запуске, Hibernate проверяет схему базы данных.
+При локальной разработке Vite обслуживает frontend и проксирует запросы на backend. В опубликованном релизе Nginx обслуживает статические ресурсы и проксирует те же маршруты.
 
-Nginx обслуживает диагностическую HTML-страницу и проксирует запросы к backend. Пользовательские операции выполняются через REST API.
+### Backend
+
+| Модуль | Ответственность |
+|---|---|
+| `user` | Регистрация, вход, профиль, поиск пользователей; общая идентификация через `CurrentUser` |
+| `referral` | Реферальный код, список приглашённых; чтение данных из `users` |
+| `friendship` | Отправка и обработка заявок, просмотр и удаление дружеских связей |
+| `common`, `config` | Транзакции, валидация, ошибки, логирование, диагностика, подключение модулей и OpenAPI |
+
+HTTP-обработчики принимают запросы и формируют ответы. Сервисы выполняют бизнес-операции, репозитории работают с Hibernate Session. Зависимости передаются через конструкторы. `UserComponents` создаёт общий набор `AccountService`, `UserRepository` и `CurrentUser` для одного экземпляра приложения.
+
+`RequestService` управляет заявками. `FriendshipService` читает и удаляет дружеские связи. При принятии заявки запись решения и создание дружбы выполняются в одной транзакции через `RequestRepository` и `FriendshipRepository`. `UserPair` задаёт порядок ID пары; `FriendRequestStatus` определяет статусы заявок.
 
 ### Схема архитектуры backend
 
 ```mermaid
 flowchart TB
-    APP["ConnectHubApplication<br/>Запуск и жизненный цикл приложения"]
-    MOD["ModuleConfig / ApplicationModule<br/>Регистрация сущностей, маршрутов и OpenAPI"]
+    APP["ConnectHubApplication<br/>Запуск и завершение"]
+    MOD["ModuleConfig / ApplicationModule<br/>Сущности, маршруты, OpenAPI"]
+    HTTP["Javalin · Jetty<br/>REST API"]
+    DB["DatabaseConfig<br/>Flyway · HikariCP · Hibernate SessionFactory"]
+    TX["TransactionManager<br/>Session, commit, rollback"]
+    SHARED["UserComponents<br/>Accounts · CurrentUser"]
+    COMMON["RequestValidator · GlobalExceptionHandler<br/>HttpRequestLogging · EnvironmentHealthIndicator"]
 
-    subgraph MODULES["Функциональные модули"]
-        direction LR
-        USER["user<br/>HTTP Handlers · DTO<br/>Services · Repositories · Entities"]
-        REF["referral<br/>HTTP Handlers · DTO<br/>ReferralService · ReferralRepository"]
-        FRIEND["friendship<br/>HTTP Handlers · DTO<br/>Services · Repositories · Entities"]
+    subgraph USER["user · UserModule"]
+        UH[UserHandler] --> US[AccountService] --> UR[UserRepository]
     end
-
-    COMMON["Общая инфраструктура<br/>TransactionManager<br/>RequestValidator<br/>GlobalExceptionHandler<br/>HttpRequestLogging"]
-    DB["DatabaseConfig<br/>Hibernate ORM · HikariCP · Flyway"]
-    PG[(PostgreSQL)]
-
+    subgraph REF["referral · ReferralModule"]
+        RH[ReferralHandler] --> RS[ReferralService] --> RR[ReferralRepository]
+    end
+    subgraph FRIEND["friendship · FriendshipModule"]
+        FH[FriendshipHandler] --> RQS[RequestService] --> RQR[RequestRepository]
+        FH --> FS[FriendshipService] --> FR[FriendshipRepository]
+        RQS --> FR
+    end
     APP --> MOD
-    MOD --> USER
-    MOD --> REF
-    MOD --> FRIEND
-    USER --> COMMON
-    REF --> COMMON
-    FRIEND --> COMMON
+    APP --> HTTP
     APP --> DB
-    DB -->|SessionFactory для TransactionManager| COMMON
-    REF -.->|читает UserEntity| USER
-    DB --> PG
+    APP --> SHARED
+    MOD -.->|регистрация| UH
+    MOD -.->|регистрация| RH
+    MOD -.->|регистрация| FH
+    HTTP --> UH
+    HTTP --> RH
+    HTTP --> FH
+    HTTP -.->|валидация, ошибки, журнал, диагностика| COMMON
+    SHARED --> US
+    RH -.->|CurrentUser| SHARED
+    FH -.->|CurrentUser| SHARED
+    UH -.->|CurrentUser| SHARED
+    US --> TX
+    RS --> TX
+    RQS --> TX
+    FS --> TX
+    DB -->|SessionFactory| TX
+    TX -.->|общая Session| UR
+    TX -.->|Session| RR
+    TX -.->|Session| RQR
+    TX -.->|Session| FR
+    DB --> PG[(PostgreSQL)]
+    UR -.->|users| PG
+    RR -.->|users, чтение| PG
+    RQR -.->|friend_requests| PG
+    FR -.->|friendships| PG
 ```
 
-Модуль `user` регистрирует `UserEntity` для `users`, а `friendship` — `FriendRequestEntity` и `FriendshipEntity` для `friend_requests` и `friendships`. `ReferralRepository` читает код и ID пригласившего через общую модель пользователя. [Схема PostgreSQL](docs/TEAM.md#database)
+Flyway применяет миграции до создания рабочего пула HikariCP. Hibernate проверяет соответствие сущностей схеме БД. Модуль `user` регистрирует `UserEntity`; `friendship` регистрирует `FriendRequestEntity` и `FriendshipEntity`. `ReferralRepository` читает данные через общую модель пользователя. [Схема БД](docs/TEAM.md#database) · [Карта модулей backend](docs/TEAM.md#files).
+
+### Frontend
+
+- React Router управляет маршрутами; `React.lazy` загружает код страниц по мере перехода. Общая оболочка и навигация находятся в `layouts/`.
+- TanStack Query управляет запросами, кэшем и обновлением данных. Ключи кэша учитывают ID пользователя. Сеанс, тема и уведомления имеют отдельные контексты; сеанс синхронизируется между вкладками.
+- API-клиент проверяет структуру ответов, обрабатывает ошибки, тайм-ауты и отмену запросов. Error Boundary позволяет восстановиться после ошибки React.
+- Списки используют серверную пагинацию. Поиск по логину и ID загружает весь соответствующий список страницами до 100 записей, использует debounce 300 мс, кэширование и отмену устаревших запросов. Результаты поиска также разбиваются на страницы.
+- Интерфейс адаптирован к различным размерам экрана. Используются светлая и тёмная темы, оптимизированные WebP, отложенная загрузка изображений, gzip и длительное кэширование ресурсов с хешами.
 
 ## Структура проекта
 
-[Карта модулей](docs/TEAM.md#files) показывает, где лежат сервисы, репозитории и обработчики запросов.
-
 ```text
 .
+├── .github/scripts/
+│   └── update-badges.py        # JSON-бейджи для README
 ├── .github/workflows/
-│   ├── ci.yml                      # Сборка и тестирование
-│   ├── code-analysis.yml           # Статический анализ CodeQL
-│   ├── security-scan.yml           # Проверка зависимостей OWASP
-│   └── release.yml                 # Сборка и публикация Docker-образов
-├── docs/                           # Модель данных, сценарии приёмки и правила разработки
+│   ├── ci.yml                  # Сборка и тесты backend/frontend
+│   ├── release.yml             # Полная регрессия и публикация в GHCR
+│   ├── code-analysis.yml       # CodeQL
+│   └── security-scan.yml       # OWASP и npm audit
+├── docs/TEAM.md                # Модель данных, модули, сценарии приёмки
 ├── frontend/
-│   ├── index.html                  # Диагностическая страница
-│   ├── default.conf                # Конфигурация Nginx
-│   ├── favicon.svg                 # Иконка вкладки браузера
-│   └── Dockerfile                  # Образ frontend
+│   ├── src/
+│   │   ├── main.tsx            # Точка входа, провайдеры
+│   │   ├── App.tsx             # Маршруты и lazy loading
+│   │   ├── context.tsx         # Сеанс, тема и уведомления
+│   │   ├── auth.tsx            # Вход и регистрация
+│   │   ├── about.tsx           # Диагностика
+│   │   ├── api.ts              # Общая точка экспорта API
+│   │   ├── api/                # Клиент, типы, API, валидация
+│   │   ├── layouts/            # Оболочка и навигация
+│   │   ├── pages/              # Главная, друзья, заявки, приглашения, профиль
+│   │   ├── features/           # Компоненты бизнес-операций
+│   │   ├── components/         # Общие UI-компоненты
+│   │   ├── hooks/              # Запросы, пагинация, операции
+│   │   ├── list-search.tsx     # Поле поиска и хук
+│   │   ├── search-list.ts      # Загрузка и фильтрация списков
+│   │   ├── utils/              # Форматирование
+│   │   ├── avatar-index.ts     # Выбор аватара по ID
+│   │   ├── visuals/            # Иллюстрации и аватары
+│   │   └── assets/             # Графические ресурсы
+│   ├── tests/                  # Vitest
+│   ├── e2e/                    # Playwright: E2E, адаптивность, совместимость,
+│   │                           # производительность и визуальные проверки
+│   ├── scripts/                # Контроль бандлов, запуск наборов Playwright
+│   ├── public/                 # Статические ресурсы
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── tsconfig.json
+│   ├── vite.config.ts
+│   ├── playwright.config.ts
+│   ├── index.html
+│   ├── default.conf
+│   ├── Dockerfile.dockerignore
+│   └── Dockerfile
 ├── src/
 │   ├── main/
 │   │   ├── java/org/connecthub/
 │   │   │   ├── ConnectHubApplication.java
-│   │   │   ├── common/             # Транзакции, диагностика, ошибки и логирование
-│   │   │   ├── config/             # Конфигурация, модули, валидация и API
-│   │   │   ├── user/               # Пользователи и регистрация
-│   │   │   ├── referral/           # Реферальные приглашения
-│   │   │   └── friendship/         # Заявки в друзья и список друзей
+│   │   │   ├── common/         # Транзакции, диагностика, ошибки, логирование
+│   │   │   ├── config/         # Инфраструктура, модули, валидация, API
+│   │   │   ├── user/           # Пользователи и регистрация
+│   │   │   ├── referral/       # Реферальные приглашения
+│   │   │   └── friendship/     # Заявки и дружеские связи
 │   │   └── resources/
-│   │       ├── api/openapi.yaml    # Целевой контракт команды
-│   │       ├── logback.xml         # Настройки логирования
-│   │       └── db/migration/       # Миграции Flyway
-│   └── test/
-│       ├── java/org/connecthub/    # Модульные и интеграционные тесты
-│       └── resources/             # Тестовые ресурсы и миграция
-├── gradle/                         # Gradle Wrapper
-├── build.gradle.kts                # Сборка и зависимости
-├── VERSION                         # Версия приложения
-├── README.md                       # Документация проекта
-├── Dockerfile                      # Образ backend
-├── compose.yml                     # Локальный запуск
-├── compose.aws.yml                 # Развёртывание на AWS
-├── .env.example                    # Шаблон настроек Docker Compose
-└── requests.http                   # HTTP-запросы для проверки
+│   │       ├── api/openapi.yaml # Контракт команды
+│   │       ├── logback.xml
+│   │       └── db/migration/   # V1–V4
+│   └── test/                  # Java-тесты и тестовые ресурсы
+├── gradle/                   # Gradle Wrapper
+├── gradlew
+├── gradlew.bat
+├── build.gradle.kts
+├── settings.gradle.kts
+├── VERSION
+├── README.md
+├── Dockerfile                 # Образ backend
+├── compose.yml                # Локальная сборка и запуск
+├── compose.aws.yml            # Запуск опубликованного релиза
+├── .env.example
+├── connecthub-seed-local.mjs    # Дополнительные локальные демоданные
+├── dependency-check-suppressions.xml
+└── requests.http              # HTTP-проверки
 ```
 
 ## API
@@ -113,6 +207,9 @@ flowchart TB
 | Метод | Маршрут | Результат |
 |---|---|---|
 | POST | `/api/users` | Регистрация с приглашением или без него |
+| POST | `/api/login` | Учебный вход по точному логину, получение ID |
+| GET | `/api/me` | Данные текущего пользователя и пригласившего |
+| GET | `/api/users/search?q=...` | Точный поиск по логину или ID |
 | GET | `/api/me/referral-code` | Личный реферальный код |
 | GET | `/api/me/referrals` | Список приглашённых и их количество |
 | POST | `/api/friend-requests` | Отправка заявки в друзья |
@@ -126,15 +223,23 @@ flowchart TB
 
 Для регистрации передайте JSON с уникальным `login` длиной от 1 до 255 символов. Логин должен содержать хотя бы один непробельный символ и не содержать управляющих символов. Поле `referralCode` необязательно. Строковые ID ограничены 128 символами; формат ID остаётся непрозрачным. Если логин пуст, состоит из пробелов или превышает лимит, сервер вернёт `400` с указанием поля `login`. При повторной регистрации занятого логина вернётся `409`.
 
-Для остальных операций укажите ID существующего пользователя в заголовке `X-User-Id` или через **Authorize** в Swagger UI. На новой базе Flyway один раз создаёт [демопользователей](src/main/resources/db/migration/V2__demo_users.sql) U1–U5 с кодами DEMO0001–DEMO0005. Примеры запросов и проверок собраны в [requests.http](requests.http).
+Для входа во frontend достаточно своего логина (например, `user1`). `POST /api/login` принимает JSON `{"login":"user1"}` без `X-User-Id`, возвращает `id` и `login` существующего пользователя. Логин сравнивается точно, с учётом регистра и пробелов. При неизвестном логине возвращается `404`, при некорректном — `400`. Frontend хранит полученный ID и передаёт его в последующих запросах. Пароли и серверные сессии в учебном режиме отсутствуют.
 
-Тело JSON-запроса ограничено 16 КиБ (413). Повторяющиеся JSON-ключи, лишние данные после объекта и некорректные значения отклоняются с 400. При создании каждого физического соединения с PostgreSQL HikariCP один раз задаёт `statement_timeout=10s`, `lock_timeout=5s` и `idle_in_transaction_session_timeout=15s`. При срабатывании первых двух тайм-аутов API возвращает 503. Flyway выполняет миграции до запуска пула на отдельных соединениях без этих настроек. Миграция V4 добавляет индексы для списков заявок, приглашений и друзей.
+Для операций от имени пользователя укажите его ID в заголовке `X-User-Id` или через **Authorize** в Swagger UI. Примеры запросов и проверок собраны в [requests.http](requests.http).
 
-**Ограничения безопасности.** `X-User-Id` имитирует идентификацию по условиям учебного кейса. Любой клиент с сетевым доступом может указать чужой ID. На стенде допустимы только синтетические данные. Для публичной эксплуатации потребуются полноценная аутентификация, ограничение доступа и частоты запросов, HTTPS и отдельное согласование инфраструктуры. Пагинация списков пока не предусмотрена.
+### Начальные данные и миграции
+
+При первом запуске с пустой схемой PostgreSQL Flyway применяет миграции V1–V4. [V2](src/main/resources/db/migration/V2__demo_users.sql) добавляет пять демонстрационных пользователей: `U1`–`U5`, логины `user1`–`user5`, коды `DEMO0001`–`DEMO0005`. Для входа можно использовать `user1`.
+
+Flyway хранит историю применённых миграций в `flyway_schema_history`. При перезапуске или обновлении AWS с существующей БД и уже выполненной V2 пользователи повторно не создаются. Если на новой пустой БД V2 ещё не выполнялась, они будут созданы при запуске. Существующие данные и связи сохраняются при использовании того же volume. Удалённые демопользователи при перезапуске не восстанавливаются.
+
+### Параметры и ограничения API
+
+Тело JSON-запроса ограничено 16 КБ (16 384 байта; HTTP 413 при превышении). Повторяющиеся JSON-ключи, лишние данные после объекта и некорректные значения отклоняются с 400. При создании каждого физического соединения с PostgreSQL HikariCP один раз задаёт `statement_timeout=10s`, `lock_timeout=5s` и `idle_in_transaction_session_timeout=15s`. При срабатывании первых двух тайм-аутов API возвращает 503. Flyway выполняет миграции до запуска пула на отдельных соединениях без этих настроек. Миграция V4 добавляет индексы для списков заявок, приглашений и друзей.
+
+Списки друзей, входящих заявок, исходящих заявок и приглашённых поддерживают `page` (с нуля) и `size` (1–100, по умолчанию 20). При наличии любого параметра возвращается `{items,total,page,size}`. В исходящих можно дополнительно передать `status=pending|accepted|rejected|cancelled`; фильтр без page/size также включает формат пагинации. Порядок фиксирован по ID. В режиме пагинации входящие и исходящие заявки включают логины участников.
 
 [Полный контракт OpenAPI](src/main/resources/api/openapi.yaml) доступен в Swagger UI как «Контракт команды».
-
-Версия приложения из `VERSION` используется в Gradle, Build Info, диагностике, описании реализованных маршрутов и тегах релизных Docker-образов. У полного контракта в `api/openapi.yaml` своя версия в поле `info.version`.
 
 ## Логирование
 
@@ -150,42 +255,80 @@ SLF4J и Logback записывают сообщения в консоль в е
 docker compose -f compose.aws.yml logs -f app
 ```
 
-Docker Compose ограничивает размер журналов каждого контейнера тремя файлами по 10 МБ. Nginx журналирует обращения к статической странице и ошибки проксирования. Журнал доступа для запросов к backend отключён: HTTP-запросы регистрируются в приложении по шаблонам маршрутов, без значений параметров. MDC действует в потоке синхронного HTTP-обработчика; при использовании асинхронных задач контекст необходимо передавать отдельно.
+Docker Compose хранит до трёх файлов журнала на контейнер, с лимитом `10m` (около 10 МБ) на файл. Nginx журналирует обращения к статической странице и ошибки проксирования. Журнал доступа для запросов к backend отключён: HTTP-запросы регистрируются в приложении по шаблонам маршрутов, без значений параметров. MDC действует в потоке синхронного HTTP-обработчика; при использовании асинхронных задач контекст необходимо передавать отдельно.
 
 ## Тестирование
 
-[13 сценариев приёмки](docs/TEAM.md#acceptance) проверяют обязательные операции через HTTP и состояние PostgreSQL. [ConnectHubAcceptanceTest](src/test/java/org/connecthub/ConnectHubAcceptanceTest.java) запускает приложение с демоданными в отдельной схеме для каждого сценария. В последнем сценарии приложение перезапускается с той же базой.
+### Backend
 
-Чтобы повторить только приёмку в Linux/macOS, запустите из корня проекта с доступным Docker или заданными `TEST_DB_URL`, `TEST_DB_USER` и `TEST_DB_PASSWORD`
+JUnit, Mockito, Testcontainers и JaCoCo проверяют бизнес-логику, HTTP-ответы, валидацию, права доступа, транзакции, миграции, диагностические маршруты и контракт API. `ArchitectureTest` контролирует зависимости скомпилированных классов. `ConnectHubLoadTest` выполняет небольшой нагрузочный smoke-тест и выводит RPS и p95. [Сценарии приёмки](docs/TEAM.md#acceptance) включают 13 проверок; `ConnectHubAcceptanceTest` выполняет их через HTTP с проверкой состояния БД.
 
-```bash
-RUN_INTEGRATION_TESTS=true ./gradlew test --tests org.connecthub.ConnectHubAcceptanceTest --rerun-tasks
+Полный прогон из корня проекта, с Docker или отдельной тестовой PostgreSQL:
+
+```powershell
+$env:RUN_INTEGRATION_TESTS = "true"
+.\gradlew.bat clean build jacocoTestReport
 ```
 
-Проверяются конфигурация приложения, валидация DTO, обработка ошибок, корреляция HTTP-запросов и журналов, диагностика, OpenAPI и Swagger UI, регистрация модулей, запуск приложения, миграции Flyway, фиксация и откат транзакций, ограничения БД и сохранность данных после перезапуска.
+В Linux/macOS:
 
-CI и Release настроены на полный прогон тестов с Docker. Локальные команды приведены в разделе «Тесты и HTTP-проверки в разных окружениях».
+```bash
+RUN_INTEGRATION_TESTS=true ./gradlew clean build jacocoTestReport
+```
 
-Отчёты:
+Без Docker укажите `TEST_DB_URL`, `TEST_DB_USER`, `TEST_DB_PASSWORD`. Используйте отдельную тестовую БД: интеграционные тесты создают и удаляют тестовые схемы. Без `RUN_INTEGRATION_TESTS=true` тесты, требующие PostgreSQL, пропускаются. Для запуска только приёмки добавьте `--tests org.connecthub.ConnectHubAcceptanceTest --rerun-tasks` к задаче `test`.
 
-- JUnit — `build/reports/tests/test/index.html`.
-- JaCoCo — `build/reports/jacoco/test/html/index.html`.
-- Ручные HTTP-проверки — `requests.http`.
+### Frontend
+
+Команды выполняются в `frontend/` после установки зависимостей (`npm ci`). Для Playwright запустите backend с тестовой БД и Vite либо подготовьте отдельный Docker Compose-стенд.
+
+| Команда | Проверки |
+|---|---|
+| `npm test` | 42 Vitest: API, поиск, аватары, надёжность |
+| `npm run build` | TypeScript, production-сборка Vite, раздельная загрузка страниц и размер бандлов |
+| `npm run test:e2e` | 35 сценариев Chromium: регистрация, дружба, приглашения, поиск, пагинация, диагностика, ошибки, адаптивность и доступность |
+| `npm run test:e2e:matrix` | 4 запуска сценария совместимости: Firefox, WebKit, Android и iPhone (эмуляция) |
+| `npm run test:e2e:perf` | 1 сценарий с замедлением CPU и сети, отчёт об использовании JavaScript |
+| `npm run test:e2e:visual` | 4 сценария визуальной регрессии: профиль и приглашения, две темы, два размера экрана |
+
+Основной набор проверяет восемь разрешений от 320 × 568 до 2560 × 1440, длинные логины, переключение сеансов и ошибки API. Матрица выполняет сокращённый сценарий совместимости; мобильные устройства эмулируются. Тест производительности собирает метрики в эмуляции Chromium. Контроль размера сборки проверяет начальный граф JS/CSS и графы страниц (512 КБ после gzip и около 1,84 МБ без сжатия; точные лимиты — 512 000 и 1 843 200 байт). Визуальные проверки пока запускаются отдельно от CI/Release. Для подготовки эталонов выполните `npm run test:e2e:visual -- --update-snapshots`, проверьте скриншоты и добавьте их в Git. Последующие запуски сравнивают результат с эталонами.
+
+На Windows основной набор использует установленный Chrome, на Linux и CI — Chromium Playwright. Для дополнительных браузеров установите движки:
+
+```powershell
+npx playwright install chromium firefox webkit
+```
+
+На Linux при необходимости добавьте `--with-deps`. Переменная `E2E_BROWSER_CHANNEL` выбирает установленный браузер Chromium-семейства. По умолчанию тесты обращаются к `http://127.0.0.1:5173`; для контейнерного стенда укажите `E2E_BASE_URL=http://127.0.0.1:8082`. Основные E2E создают собственные синтетические данные. Общий AWS-стенд для регрессии не используется.
+
+### Отчёты
+
+| Отчёт | Расположение |
+|---|---|
+| JUnit | `build/reports/tests/test/index.html` |
+| JaCoCo | `build/reports/jacoco/test/html/index.html`, `build/reports/jacoco/test/jacocoTestReport.xml` |
+| Playwright | `frontend/playwright-report/`, `frontend/test-results/` |
+| Размер бандлов | `frontend/dist/.vite/bundle-report.json` |
+| HTTP-проверки | [requests.http](requests.http) |
+
+JaCoCo измеряет покрытие строк и ветвлений Java-кода. Отчёт доступен в артефакте `ci-reports`. Отчёт JavaScript Usage в Playwright описывает использование загруженных скриптов. Покрытие исходного TypeScript отдельно не измеряется.
+
+CI рассчитывает значения бейджей из итоговых счётчиков XML JaCoCo и проверяет отчёты JUnit. Для полного прогона требуется успешное выполнение тестов без пропусков. После успешного CI в `master` GitHub Actions публикует JSON-файлы бейджей в ветке `badges`. Shields.io загружает эти данные при отображении README. При ошибке CI прежние значения сохраняются. Ветка создаётся автоматически при первой публикации; до этого бейджи могут быть недоступны. Обновление значений может отображаться с задержкой из-за кэширования Shields.io.
 
 ## CI/CD
 
 | Workflow | Запуск | Назначение |
 |---|---|---|
-| `ci.yml` | Push, Pull Request | Сборка дистрибутива, все тесты, отчёты Gradle и JaCoCo, публикация артефакта `ci-reports` |
+| `ci.yml` | Push, Pull Request | Сборка дистрибутива, тесты backend, Vitest, контроль размера frontend, Playwright (Chromium на изолированном Docker Compose-стенде); отчёты в `ci-reports`; после успешной сборки `master` обновляются бейджи |
 | `code-analysis.yml` | Вручную | Компиляция Java-кода и статический анализ GitHub CodeQL; результаты в Code scanning alerts |
-| `security-scan.yml` | Вручную | OWASP Dependency-Check: рабочие и тестовые JAR, отчёты HTML и JSON, артефакт `security-reports` |
-| `release.yml` | Вручную | Сборка и тестирование, создание образов backend и frontend, запуск с PostgreSQL, HTTP-проверки через Nginx, публикация проверенных образов в GHCR; отчёты и дистрибутив в `release-reports` |
+| `security-scan.yml` | Вручную | OWASP Dependency-Check для Java, npm audit для frontend; отчёты OWASP в `security-reports` |
+| `release.yml` | Вручную | Сборка и тестирование, npm audit, контроль размера frontend, создание образов backend и frontend, запуск с PostgreSQL, HTTP-проверки через Nginx, Playwright (Chromium, Firefox, WebKit, Android/iPhone, эмуляция слабого устройства); публикация проверенных образов в GHCR, отчёты и дистрибутив в `release-reports` |
 
-Security Scan запускается отдельно от CI и Release. База NVD загружается через зеркало Dependency-Check и кэшируется в GitHub Actions. Порог ошибки — CVSS 7.0. Сканирование выполнено, отчёты HTML и JSON сформированы. Разбор находок и ошибка подключения Central Analyzer к Maven Central рассматриваются отдельно.
+Security Scan запускается вручную. OWASP Dependency-Check проверяет рабочие и тестовые Java-зависимости с порогом CVSS 7.0. База NVD загружается через зеркало и кэшируется. Отдельное задание выполняет `npm audit --audit-level=low` для frontend.
 
-Образы: `ghcr.io/vkuryndin/connecthub` и `ghcr.io/vkuryndin/connecthub-frontend`. Для каждого публикуются теги версии из `VERSION`, `latest` и `sha-<commit>`.
+Образы: `ghcr.io/vkuryndin/connecthub` и `ghcr.io/vkuryndin/connecthub-frontend`.
 
-Для выпуска новой версии необходимо изменить `VERSION`, сделать commit и push, затем запустить Release в GitHub Actions. Развёртывание на AWS выполняется вручную.
+После успешного CI и слияния PR запустите Release из `master`. Образы публикуются после успешных проверок; AWS обновляется вручную. Визуальные тесты с эталонными скриншотами пока запускаются локально.
 
 ## Варианты работы с проектом
 
@@ -194,9 +337,9 @@ Security Scan запускается отдельно от CI и Release. Баз
 | Вариант | Backend | PostgreSQL | Frontend |
 |---|---|---|---|
 | 1. Всё локально в Docker | Docker | Docker | Nginx в Docker |
-| 2. Разработка с локальным Docker | IDE / Gradle | Docker | — |
-| 3. Без Docker | IDE / Gradle | Локальная установка PostgreSQL | — |
-| 4. База на отдельной машине | IDE / Gradle | VM или другой сервер | — |
+| 2. Разработка с локальным Docker | IDE / Gradle | Docker | Vite |
+| 3. Без Docker | IDE / Gradle | Локальная установка PostgreSQL | Vite |
+| 4. База на отдельной машине | IDE / Gradle | VM или другой сервер | Vite |
 | 5. Локальный запуск опубликованного релиза | Docker (GHCR) | Docker | Nginx в Docker (GHCR) |
 
 Для сборки backend используется JDK 17 и Gradle Wrapper. Задача `installDist` формирует дистрибутив `build/install/connecthub/` с приложением и библиотеками. Команды выполняются из корня проекта: в Windows — `.\gradlew.bat`, в Linux/macOS — `./gradlew`.
@@ -205,7 +348,7 @@ Security Scan запускается отдельно от CI и Release. Баз
 
 | Переменная | Назначение | Значение по умолчанию |
 |---|---|---|
-| `APP_DIAGNOSTICS_ENABLED` | Подробная диагностика окружения (`true` / `false`) | `true` для `local`, `test`, `ci`; `false` в остальных окружениях |
+| `APP_DIAGNOSTICS_ENABLED` | Подробная диагностика окружения (`true` / `false`) | `true` во всех окружениях |
 | `APP_ENV` | Имя окружения | `local` (IDE), `docker` (`compose.yml`), `aws` (`compose.aws.yml`) |
 | `DB_URL` | JDBC-адрес PostgreSQL | `jdbc:postgresql://localhost:5432/connecthub`; в Compose — `jdbc:postgresql://db:5432/connecthub` |
 | `DB_USERNAME` | Пользователь PostgreSQL | `appuser` |
@@ -217,7 +360,7 @@ Security Scan запускается отдельно от CI и Release. Баз
 | `DB_PORT` | Внешний порт PostgreSQL в `compose.yml` | `55432` |
 | `CONNECTHUB_IMAGE` | Образ backend в `compose.aws.yml` | `ghcr.io/vkuryndin/connecthub:latest` |
 | `CONNECTHUB_FRONTEND_IMAGE` | Образ frontend в `compose.aws.yml` | `ghcr.io/vkuryndin/connecthub-frontend:latest` |
-| `RUN_INTEGRATION_TESTS` | Включение интеграционных тестов | `true` для проверки с PostgreSQL |
+| `RUN_INTEGRATION_TESTS` | Включение интеграционных тестов | `false`; для полной регрессии задайте `true` |
 | `TEST_DB_URL`, `TEST_DB_USER`, `TEST_DB_PASSWORD` | Параметры подключения к готовой тестовой БД | Без `TEST_DB_URL` интеграционные тесты используют Testcontainers |
 
 Шаблон `.env.example` содержит настройки локального запуска. Для AWS задайте `APP_ENV=aws` и `APP_BIND_ADDRESS=0.0.0.0` в серверном `.env`.
@@ -262,7 +405,7 @@ DB_PASSWORD=localpassword
 APP_ENV=local
 ```
 
-Пользователь и пароль должны совпадать с `.env`. Порт `55432` — опубликованный порт контейнера; если изменили `DB_PORT`, укажите новый порт. Запустите Gradle-задачу `run` из IDE с этими переменными или основной класс `ConnectHubApplication` после Gradle-сборки `classes` (она генерирует Build Info). При запуске напрямую из IDE используйте сборку через Gradle. Backend доступен на `http://localhost:8080`, Swagger — на `/swagger-ui/index.html`. Nginx и HTML-страница в этом варианте не запускаются.
+Пользователь и пароль должны совпадать с `.env`. Порт `55432` — опубликованный порт контейнера; если изменили `DB_PORT`, укажите новый порт. Запустите Gradle-задачу `run` из IDE с этими переменными или основной класс `ConnectHubApplication` после Gradle-сборки `classes` (она генерирует Build Info). При запуске напрямую из IDE используйте сборку через Gradle. Backend доступен на `http://localhost:8080`, Swagger — на `/swagger-ui/index.html`. Frontend запускается через Vite по инструкции ниже.
 
 ### 3. Работа без Docker: PostgreSQL установлен локально
 
@@ -292,20 +435,34 @@ $env:APP_ENV = "local"
 .\gradlew.bat run
 ```
 
-В Linux/macOS задайте те же переменные через `export` и выполните `./gradlew run`. Переменные окружения передаются через IDE или терминал. Flyway и Hibernate работают с указанной базой. Доступны REST API, Swagger и диагностика на порту 8080; статическая страница Nginx не запускается.
+В Linux/macOS задайте те же переменные через `export` и выполните `./gradlew run`. Переменные окружения передаются через IDE или терминал. Flyway и Hibernate работают с указанной базой. Доступны REST API, Swagger и диагностика на порту 8080; frontend запускается отдельно через Vite.
 
 ### 4. Backend локально, PostgreSQL на отдельной машине
 
-Для запуска backend используйте готовую базу разработки и задайте её адрес в `DB_URL`.
+Для запуска backend используйте готовую базу разработки и задайте её адрес в `DB_URL`. Пример: `jdbc:postgresql://<IP-адрес-VM>:5432/connecthub`. Укажите `DB_USERNAME=appuser`, реальный `DB_PASSWORD`, `APP_ENV=local`, `SERVER_PORT=8080` в конфигурации IntelliJ IDEA.
+
+### Frontend без Docker
+
+Требуется Node.js 22.12+ (рекомендуется 24 LTS). После запуска backend из корня проекта выполните:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Откройте `http://127.0.0.1:5173`. Vite проксирует `/api`, `/actuator`, `/swagger-ui` и `/v3/api-docs` на `http://127.0.0.1:8080`. Для другого backend задайте `CONNECTHUB_DEV_API` перед запуском Vite. Файл `package-lock.json` хранится в Git. При изменении зависимостей обновляйте его и выполняйте `npm audit --audit-level=low`.
+
+Команды проверки приведены в разделе [Тестирование](#тестирование).
 
 ### 5. Локальный запуск опубликованного релиза
 
 Готовые Docker-образы ConnectHub загружаются из GitHub Container Registry (GHCR):
 
 - `ghcr.io/vkuryndin/connecthub:latest` — backend.
-- `ghcr.io/vkuryndin/connecthub-frontend:latest` — frontend (статический HTML).
+- `ghcr.io/vkuryndin/connecthub-frontend:latest` — frontend (React SPA).
 
-Для запуска опубликованной версии нужны только Docker и Docker Compose. Сборка исходного кода, установка JDK и Gradle не требуются. Подготовьте `.env` как в варианте 1 и сохраните адреса образов `CONNECTHUB_IMAGE` и `CONNECTHUB_FRONTEND_IMAGE` из шаблона. Для запуска используется `compose.aws.yml`:
+Для запуска опубликованного релиза нужны только Docker и Docker Compose. Сборка исходного кода, установка JDK и Gradle не требуются. Подготовьте `.env` как в варианте 1 и сохраните адреса образов `CONNECTHUB_IMAGE` и `CONNECTHUB_FRONTEND_IMAGE` из шаблона. Для запуска используется `compose.aws.yml`:
 
 ```bash
 docker compose -f compose.aws.yml pull
@@ -313,64 +470,86 @@ docker compose -f compose.aws.yml up -d
 docker compose -f compose.aws.yml ps
 ```
 
-Страница доступна на `http://localhost:8082/`, PostgreSQL наружу не публикуется. Это отдельный Compose-проект `connecthub`, а обычный локальный `compose.yml` использует имя `connecthub-local`. Не запускайте оба одновременно на одном внешнем порту. Для остановки используйте `docker compose -f compose.aws.yml down`.
+Страница доступна на `http://localhost:8082/`, PostgreSQL наружу не публикуется. Compose-проект называется `connecthub`. При локальной сборке через `compose.yml` используется имя `connecthub-local`. Не запускайте оба одновременно на одном внешнем порту. Для остановки используйте `docker compose -f compose.aws.yml down`.
 
-### Тесты и HTTP-проверки в разных окружениях
+### HTTP-проверки в разных окружениях
 
-Команды ниже запускают полный набор тестов. По умолчанию Testcontainers запускает PostgreSQL 19 в Docker. Если задан `TEST_DB_URL`, тесты используют указанную базу.
-
-Windows PowerShell:
-
-```powershell
-$env:RUN_INTEGRATION_TESTS = "true"
-.\gradlew.bat clean build jacocoTestReport
-```
-
-Linux/macOS:
-
-```bash
-RUN_INTEGRATION_TESTS=true ./gradlew clean build jacocoTestReport
-```
-
-Для быстрого прогона без БД удалите переменную `RUN_INTEGRATION_TESTS` и выполните ту же Gradle-команду. В PowerShell: `Remove-Item Env:RUN_INTEGRATION_TESTS -ErrorAction SilentlyContinue`, в Linux/macOS: `unset RUN_INTEGRATION_TESTS`. В `requests.http` выберите `@baseUrl`: `http://localhost:8080` при запуске backend из IDE, `http://localhost:8082` при запуске через Nginx или адрес AWS. При запуске backend из IDE пропускайте запрос главной страницы и favicon. Swagger доступен без авторизации.
+В `requests.http` выберите `@baseUrl`: `http://localhost:8080` при запуске backend из IDE, `http://localhost:8082` при запуске через Nginx. При запуске только backend пропускайте проверки главной страницы и favicon. Для автоматизированных тестов используйте локальный или отдельный тестовый стенд.
 
 ## Развёртывание на AWS
 
 ```mermaid
 flowchart TB
-    GH[GitHub Actions: Release] -->|Публикация образов| REG[GHCR: backend и frontend]
-    USER[Браузер / HTTP-клиент] -->|TCP 8082| SG[AWS Security Group]
-    subgraph EC2[ AWS EC2 · Ubuntu 24.04 ]
-        subgraph NET[ Docker Compose · сеть ConnectHub ]
-            WEB["frontend: Nginx :80<br/>Статический HTML, CSS, JS"]
-            API["app: Javalin :8080"]
-            DB[("db: PostgreSQL 19.0 :5432")]
-            VOL[("Volume: postgres-data")]
-            WEB -->|REST API, Swagger, диагностика| API
+    GH["GitHub Actions · Release"] --> REG["GHCR · два образа"]
+    B[Браузер] -->|HTTP 8082| SG[AWS Security Group]
+    subgraph EC2["AWS EC2 · Ubuntu 24.04"]
+        subgraph NET["Docker Compose · сеть connecthub"]
+            WEB["frontend · Nginx :80<br/>React SPA"]
+            API["app · Javalin :8080"]
+            DB["db · PostgreSQL 19.0 :5432"]
+            WEB -->|API, Swagger, диагностика| API
             API -->|JDBC| DB
-            DB --- VOL
         end
+        DB --- VOL[(connecthub_postgres-data)]
     end
     SG -->|8082 → 80| WEB
-    REG -.->|docker compose pull| WEB
-    REG -.->|docker compose pull| API
+    REG -.->|pull| WEB
+    REG -.->|pull| API
 ```
 
-Конфигурация развёртывания на EC2 включает три контейнера. Наружу опубликован только порт Nginx `8082`; backend и PostgreSQL доступны во внутренней Docker-сети. Данные PostgreSQL сохраняются в постоянном volume `connecthub_postgres-data`.
+На EC2 нужны Docker и Docker Compose. `compose.aws.yml` использует готовые образы GHCR. Наружу опубликован только Nginx; backend и PostgreSQL работают во внутренней сети. Имя Compose-проекта `connecthub` и volume `connecthub_postgres-data` должны сохраняться при обновлении существующего стенда.
 
-Для обновления сервера после успешного Release:
+После успешного Release проверьте, что оба образа опубликованы. На сервере перейдите в каталог проекта (пример пути):
 
 ```bash
 cd ~/connecthub/repo
 git pull --ff-only
+```
+
+Для первого запуска создайте `.env` из `.env.example`. При обновлении сохраните действующие параметры БД и отредактируйте только нужные значения. Пример конфигурации:
+
+```dotenv
+APP_ENV=aws
+APP_BIND_ADDRESS=0.0.0.0
+APP_PORT=8082
+APP_DIAGNOSTICS_ENABLED=true
+DB_USERNAME=appuser
+DB_PASSWORD=<действующий пароль БД>
+CONNECTHUB_IMAGE=ghcr.io/vkuryndin/connecthub:latest
+CONNECTHUB_FRONTEND_IMAGE=ghcr.io/vkuryndin/connecthub-frontend:latest
+```
+
+Используйте действующий пароль и пользователя PostgreSQL. Файл `.env` не добавляется в Git. В Security Group разрешите TCP 8082 только с доверенных адресов. Если образы закрытые, предварительно выполните `docker login ghcr.io` с доступом на чтение пакетов.
+
+Перед обновлением сохраните идентификаторы текущих образов (digest) для отката и сделайте резервную копию БД. Например, если уже работает контейнер `db` с пользователем `appuser`:
+
+```bash
+docker compose -f compose.aws.yml exec -T db pg_dump -U appuser -d connecthub -Fc > connecthub-backup.dump
+```
+
+Затем загрузите образы и обновите контейнеры:
+
+```bash
 docker compose -f compose.aws.yml pull
-docker compose -f compose.aws.yml up -d
+docker compose -f compose.aws.yml up -d --wait --wait-timeout 240
 docker compose -f compose.aws.yml ps
 ```
 
-На сервере `.env` содержит `APP_ENV=aws`, `APP_BIND_ADDRESS=0.0.0.0`, `APP_PORT=8082`, реквизиты БД и адреса образов с тегом `latest`. Пароль хранится только в локальном `.env`, который не следует добавлять в Git. При обновлении volume базы сохраняется.
+Проверьте доступность frontend и backend с EC2:
+
+```bash
+curl -fsS http://127.0.0.1:8082/actuator/health
+curl -fsS http://127.0.0.1:8082/actuator/info
+curl -fsS http://127.0.0.1:8082/actuator/health/readiness
+```
+
+В браузере откройте главную страницу и «О сервисе». Проверьте работоспособность интерфейса и состояние backend.
+
+При обновлении существующий volume сохраняется; Flyway применяет только ещё не выполненные миграции. Не используйте `docker compose down -v` на рабочем стенде. При откате укажите сохранённые идентификаторы образов в `CONNECTHUB_IMAGE` и `CONNECTHUB_FRONTEND_IMAGE` (формат `ghcr.io/...@sha256:...`) и повторите `pull` и `up`. Совместимость предыдущих образов с обновлённой схемой БД проверьте отдельно; при необходимости восстановите БД из резервной копии.
 
 ## Интеграционный сервер
+
+Адреса интеграционного стенда:
 
 | Ресурс | Адрес |
 |---|---|
@@ -380,7 +559,7 @@ docker compose -f compose.aws.yml ps
 | Health Check | [/actuator/health](http://3.79.152.70:8082/actuator/health) |
 | Диагностика окружения | [/actuator/health/environment](http://3.79.152.70:8082/actuator/health/environment) |
 
-Swagger UI, OpenAPI и минимальные health checks доступны без авторизации. В `APP_ENV=aws` подробные сведения об окружении отключены по умолчанию: `/actuator/health/environment` возвращает только статус. Не включайте подробную диагностику на публичном стенде.
+Swagger UI, OpenAPI и экран «О сервисе» доступны без входа. Диагностика показывает состояние процесса и БД, сведения об окружении, JVM и Flyway. Пароли, строки подключения и тексты SQL-ошибок не возвращаются. Настройка доступа описана в разделе [Условия задания и ограничения](#условия-задания-и-ограничения).
 
 ## Правила разработки
 
@@ -392,20 +571,13 @@ Swagger UI, OpenAPI и минимальные health checks доступны б�
 
 ### Правила реализации
 
-1. **Структура кода.** Размещать сущности, DTO, репозитории, сервисы и HTTP-обработчики в соответствующих функциональных пакетах `user`, `referral` и `friendship`. Зависимости передавать через конструкторы. Модель данных, контракт API и взаимодействие сервисов между модулями согласовывать до реализации связанных операций. Если одна операция затрагивает таблицы разных модулей, используйте принадлежащие им сущности в общей транзакции.
-2. **Транзакции.** Использовать `TransactionManager.execute(session -> ...)` на уровне сервиса. Все репозитории одной бизнес-операции, включая репозитории разных модулей, получают общую `Session`. Создание пользователя и реферальной связи, принятие заявки и создание дружбы выполняются атомарно. Открытие сессии, commit и rollback выполняет Hibernate. Вложенные вызовы `execute` создают отдельные транзакции, поэтому связанные действия объединяются в одном вызове. DTO формировать внутри транзакции; успешный HTTP-ответ отправлять после её завершения.
-3. **Валидация.** Для JSON-запросов использовать `RequestValidator.readBody(ctx, Dto.class)` и аннотации Jakarta Validation. На защищённом маршруте HTTP-слой получает ID через `CurrentUser`, реализация которого проверяет существование пользователя через `UserLookup`. Сервис проверяет право этого пользователя на конкретное действие и бизнес-ограничения.
-4. **Ошибки API.** Доменный сервис передаёт ожидаемый отказ через `ServiceFailure`. Общий `GlobalExceptionHandler` преобразует его причину в 400, 403, 404 или 409. В HTTP-слое используйте исключения Javalin, в том числе `UnauthorizedResponse` для 401 и `UnsupportedMediaTypeResponse` для 415. Известные нарушения ограничений БД обрабатывать после отката транзакции. Непредвиденные ошибки возвращаются как 500 с нейтральным описанием; детали остаются в серверном журнале. Пароли и другие секреты не включать в исключения и сообщения журнала.
-5. **Подключение модулей.** Зарегистрируйте маршрут в `registerRoutes()` соответствующего модуля и добавьте его описание в `openApiPaths()` обработчика. Используйте HTTP-методы в нижнем регистре и неизменяемые описания. Список модулей задаётся в `ConnectHubApplication.start(ApplicationConfig settings)`.
-6. **OpenAPI и права доступа.** Описание каждой операции включает HTTP-метод, параметры, запрос, ответы и ошибки. Описание реализованных маршрутов использует схемы DTO, ответы, заголовки и правило идентификации из целевого OpenAPI. В операциях можно ссылаться на общие определения через `$ref`. По умолчанию Swagger передаёт `X-User-Id` через схему `UserIdHeader`. Для открытой регистрации указывать `security: []`. Проверять существование пользователя и его право на конкретное действие. Идентификация через заголовок предназначена для учебного прототипа; регистрация остаётся открытой.
-7. **Миграции.** Размещать SQL-файлы в `src/main/resources/db/migration/` с именами `V1__description.sql`, `V2__description.sql` и далее. Согласовывать номера, изменения схемы оформлять новыми миграциями. Ограничения целостности задавать в SQL. Тестовые миграции хранить в `src/test/resources/db/test-migration/`.
-8. **Логирование.** Использовать SLF4J и параметризованные сообщения (`LOG.info("Friendship accepted id={}", id)`). Успешные бизнес-операции журналировать после фиксации транзакции. Использовать INFO для значимых событий, DEBUG для локальной диагностики, WARN для отклонений и ERROR для непредвиденных сбоев. HTTP-логирование и обработка необработанных исключений выполняются общими компонентами. Пароли, токены, реферальные коды, тела запросов и персональные данные в сообщения не включать.
-9. **Тесты и совместная работа.** Дополнять JUnit-тесты проверками HTTP-ответов, прав, повторных запросов и состояния БД. Использовать Mockito и Testcontainers, добавлять примеры запросов в `requests.http`. Перед отправкой изменений выполнять сборку и тесты. Изменения общих компонентов, зависимостей, CI/CD и версии согласовывать с командой.
-
-
-10. **Готовность к слиянию.** В PR описать изменения и проверенные сценарии, получить успешный CI и ревью. По умолчанию объединять через squash merge. CodeQL, OWASP и выпуск остаются ручными процессами.
-11. **Диагностика HTTP.** Найти запрос в журнале по UUID из `X-Request-Id`; при переносе обработки на другой поток переносить MDC явно. Статические запросы Nginx могут записывать query-параметры, поэтому не передавайте в них секреты. Не журналировать полные DTO или реферальные коды.
-
-### Контрольная регрессия
-
-Базовый прогон 14.12.2026, до архитектурного рефакторинга (`2ac381a`): 271 автотест, 0 ошибок, 0 пропущенных; 95% покрытия инструкций, 84% ветвей, 100% классов; 70 HTTP-сценариев успешно выполнены по результатам локального прогона. После рефакторинга показатели необходимо измерить повторно. `ArchitectureTest` проверяет зависимости скомпилированных классов через `jdeps` из JDK 17. `ConnectHubLoadTest` выполняет ограниченный нагрузочный smoke-тест в отдельной тестовой схеме (320 запросов, 8 потоков); RPS и p95 выводятся в журнал тестов. Точные показатели производительности зависят от стенда. В `requests.http` добавлены проверки исходящих заявок, отмены и некорректных запросов.
+1. **Backend.** Размещайте DTO, сервисы, репозитории и обработчики в соответствующих модулях. Передавайте зависимости через конструкторы. Общие интерфейсы и модель данных согласовывайте с командой.
+2. **Транзакции.** Используйте `TransactionManager.execute(session -> ...)` на уровне сервиса. Все репозитории одной бизнес-операции получают общую `Session`. Вложенный `execute` создаёт отдельную транзакцию. Формируйте DTO внутри транзакции и отправляйте успешный HTTP-ответ после commit.
+3. **Валидация и права.** Читайте JSON через `RequestValidator.readBody(ctx, Dto.class)` и Jakarta Validation. Получайте ID через `CurrentUser`; проверяйте права и бизнес-ограничения в сервисе.
+4. **Ошибки.** Передавайте ожидаемые бизнес-отказы через `ServiceFailure`. `GlobalExceptionHandler` формирует HTTP-ответы. Для ошибок HTTP-слоя используйте исключения Javalin. Обрабатывайте нарушения ограничений БД после rollback. Детали непредвиденных ошибок остаются в серверном журнале.
+5. **Маршруты и OpenAPI.** Добавляйте маршрут в `registerRoutes()` модуля и описание в `openApiPaths()` обработчика. Используйте HTTP-методы в нижнем регистре и общие схемы OpenAPI через `$ref`. Для регистрации и входа указывайте `security: []`. Для остальных бизнес-операций действует схема `UserIdHeader`.
+6. **Миграции.** Добавляйте SQL в `src/main/resources/db/migration/` с последовательными номерами `V1__description.sql`, `V2__description.sql` и далее. Выполненные миграции не редактируйте. Ограничения целостности задавайте в SQL. Тестовые миграции храните в `src/test/resources/db/test-migration/`.
+7. **Логирование.** Используйте SLF4J и параметризованные сообщения. Успешные операции журналируйте после commit. Уровни: INFO для событий, DEBUG для отладки, WARN для отклонений, ERROR для сбоев. Не включайте пароли, токены, реферальные коды, тела запросов и персональные данные. Для корреляции используйте `X-Request-Id`; при смене потока переносите MDC явно.
+8. **Frontend.** Размещайте страницы в `pages/`, бизнес-компоненты в `features/`, общие элементы в `components/`. Используйте общий API-клиент и ключи TanStack Query. При изменении данных обновляйте связанный кэш. Сохраняйте адаптивность, клавиатурную навигацию и обе цветовые темы.
+9. **Тесты.** Дополняйте JUnit и HTTP-проверки для серверных изменений, Vitest и Playwright — для frontend. Сохраняйте существующие сценарии. Перед отправкой изменений выполните сборку и регрессию. Изменения зависимостей, миграций и инфраструктуры согласовывайте с командой.
+10. **Готовность к слиянию.** Опишите изменения и результаты проверок в PR. Получите успешный CI и ревью. По умолчанию используйте squash merge. CodeQL, Security Scan и Release запускаются вручную.

@@ -58,7 +58,7 @@ public final class ConnectHubApplication implements AutoCloseable {
         try {
             validator = new RequestValidator();
             RequestValidator requestValidator = validator;
-            var indicator = new EnvironmentHealthIndicator(database.dataSource(), "connecthub", settings.environment(), build.version());
+            var indicator = new EnvironmentHealthIndicator(database.dataSource(), "connecthub", settings.environment(), build.version(), database.schemaVersion());
             server = Javalin.create(config -> {
                 config.http.prefer405over404 = true;
                 config.http.maxRequestSize = RequestValidator.MAX_BODY_BYTES;
@@ -86,8 +86,17 @@ public final class ConnectHubApplication implements AutoCloseable {
                     ctx.status("UP".equals(health.status()) ? 200 : 503).json(Map.of(
                             "status", health.status(), "components", Map.of("runtimeInfo", health)));
                 });
-                config.routes.get("/actuator/info", ctx -> ctx.json(Map.of("build", Map.of(
-                        "name", "connecthub", "artifact", "connecthub", "group", "org.connecthub", "version", build.version()))));
+                config.routes.get("/actuator/info", ctx -> {
+                    var metadata = new java.util.LinkedHashMap<String, Object>(Map.of(
+                            "name", "connecthub", "artifact", "connecthub", "group", "org.connecthub", "version", build.version()));
+                    if (settings.diagnosticsEnabled()) {
+                        metadata.put("commit", build.commit());
+                        metadata.put("time", build.time());
+                        metadata.put("javalinVersion", "7.3.0");
+                        metadata.put("hibernateVersion", org.hibernate.Version.getVersionString());
+                    }
+                    ctx.json(Map.of("build", metadata, "runtime", indicator.timing()));
+                });
                 moduleConfig.registerRoutes(config, database.transactions(), requestValidator);
             });
             server.start(settings.port());

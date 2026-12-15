@@ -10,11 +10,12 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       RUN_INTEGRATION_TESTS: 'true'
       APP_PORT: '18080'
       APP_ENV: ci
+      APP_DIAGNOSTICS_ENABLED: 'true'
       APP_BIND_ADDRESS: '127.0.0.1'
       DB_USERNAME: ciuser
       DB_PASSWORD: ci-smoke-only
@@ -31,6 +32,19 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon clean build jacocoTestReport
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Test and audit frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm audit --audit-level=low
+          npm test
+          npm run build
+          npx playwright install --with-deps chromium firefox webkit
       - name: Build Docker images
         shell: bash
         run: |
@@ -50,7 +64,7 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$version" \
-            -t "$frontend_tag" ./frontend
+            -f frontend/Dockerfile -t "$frontend_tag" .
           echo "CONNECTHUB_FRONTEND_IMAGE=$frontend_tag" >> "$GITHUB_ENV"
           echo "FRONTEND_IMAGE_NAME=$frontend_image" >> "$GITHUB_ENV"
           echo "CONNECTHUB_IMAGE=$tag" >> "$GITHUB_ENV"
@@ -82,11 +96,14 @@ jobs:
           assert details["version"] == os.environ["APP_VERSION"]
           runtime = details["runtime"]
           assert runtime["environment"] == "ci"
-          assert runtime["hostname"] and runtime["ipAddresses"]
+          assert runtime["hostname"] and isinstance(runtime["ipAddresses"], list)
+          assert runtime["os"] and runtime["osVersion"] and runtime["architecture"]
+          assert runtime["uptimeMs"] >= 0 and runtime["threads"] > 0
           db = details["database"]
-          assert db["name"] == "connecthub"
+          assert db["status"] == "UP" and db["name"] == "connecthub"
           assert db["version"].startswith("19.")
-          assert db["server_address"] and db["server_port"] == 5432
+          assert db["server_address"] and db["server_port"] > 0 and db["client_address"]
+          assert db["schemaVersion"] == "4" and db["latencyMs"] >= 0
           print(json.dumps(body, indent=2))'
           for route in /swagger-ui/index.html /swagger-ui/swagger-ui-bundle.js /swagger-ui/swagger-ui.css /favicon.svg; do
             curl -fsS --max-time 15 "$base$route" -o /dev/null
@@ -96,7 +113,29 @@ jobs:
           for route in /actuator/health/liveness /actuator/health/readiness; do
             curl -fsS --max-time 10 "$base$route" | python3 -c 'import json, sys; assert json.load(sys.stdin)["status"] == "UP"'
           done
+          for route in /login /register /join /friends /requests /referrals /profile /about; do
+            curl -fsS --max-time 10 "$base$route" | grep -Fq '<title>ConnectHub</title>'
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/not-a-route")" = 404
           echo 'ConnectHub frontend and backend smoke checks passed'
+      - name: Frontend end-to-end tests
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:18080
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/chromium
+        run: npm run test:e2e -- --output=test-results/chromium
+      - name: Firefox, WebKit and mobile compatibility
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:18080
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/matrix
+        run: npm run test:e2e:matrix -- --output=test-results/matrix
+      - name: Emulated weak device and JavaScript usage report
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:18080
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/performance
+        run: npm run test:e2e:perf -- --output=test-results/performance
       - name: Container logs on failure
         if: failure() && env.CONNECTHUB_IMAGE != ''
         run: docker compose -p connecthub-smoke -f compose.aws.yml logs --tail=200
@@ -121,12 +160,21 @@ jobs:
           docker push "$IMAGE_NAME:latest"
           docker push "$FRONTEND_IMAGE_NAME:latest"
           docker logout ghcr.io
+      - name: Collect frontend bundle report
+        if: always()
+        run: |
+          if [ -f frontend/dist/.vite/bundle-report.json ]; then
+            mkdir -p build/reports/frontend
+            cp frontend/dist/.vite/bundle-report.json build/reports/frontend/bundle-report.json
+          fi
       - name: Upload reports and distribution
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: release-reports
           path: |
+            frontend/playwright-report/
+            frontend/test-results/
             build/reports/
             build/test-results/
             build/libs/connecthub.jar

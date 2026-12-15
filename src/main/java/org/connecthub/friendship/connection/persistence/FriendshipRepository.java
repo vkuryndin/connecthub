@@ -1,5 +1,8 @@
 package org.connecthub.friendship.connection.persistence;
 
+import org.connecthub.common.Page;
+import org.connecthub.common.PageRequest;
+
 import org.connecthub.user.dto.UserSummary;
 import org.hibernate.Session;
 
@@ -51,5 +54,23 @@ public final class FriendshipRepository {
                 .setParameter("userLowId", userLowId)
                 .setParameter("userHighId", userHighId)
                 .executeUpdate() > 0;
+    }
+
+    public Page<UserSummary> friends(Session session, String userId, PageRequest page) {
+        var total = session.createSelectionQuery("""
+                select count(f) from FriendshipEntity f
+                where f.id.userLowId = :userId or f.id.userHighId = :userId
+                """, Long.class).setParameter("userId", userId).getSingleResult();
+        if (total <= page.offset()) return page.result(List.of(), total);
+        var items = session.createSelectionQuery("""
+                select new org.connecthub.user.dto.UserSummary(u.id, u.login)
+                from FriendshipEntity f
+                join UserEntity u on u.id = case
+                    when f.id.userLowId = :userId then f.id.userHighId else f.id.userLowId end
+                where f.id.userLowId = :userId or f.id.userHighId = :userId
+                order by u.id
+                """, UserSummary.class).setParameter("userId", userId)
+                .setFirstResult(page.offset()).setMaxResults(page.size()).getResultList();
+        return page.result(items, total);
     }
 }

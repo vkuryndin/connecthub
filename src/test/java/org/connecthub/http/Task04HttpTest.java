@@ -16,6 +16,7 @@ import org.connecthub.friendship.http.FriendshipHandler;
 import org.connecthub.friendship.request.Requests;
 import org.connecthub.user.Accounts;
 import org.connecthub.user.UserLookup;
+import org.connecthub.user.dto.LoginRequest;
 import org.connecthub.user.dto.RegisteredUser;
 import org.connecthub.user.dto.RegistrationRequest;
 import org.connecthub.user.dto.UserSummary;
@@ -100,6 +101,10 @@ class Task04HttpTest {
             new GlobalExceptionHandler().register(config);
             OpenApiConfig.register(config, BuildInfo.load(), paths);
             config.routes.post("/api/users", user::register);
+            config.routes.post("/api/login", user::login);
+            config.routes.get("/api/me", user::profile);
+            config.routes.get("/api/users/search", user::search);
+            config.routes.get("/api/referrals/validate", user::validateReferral);
             config.routes.post("/api/friend-requests", friendship::send);
             config.routes.get("/api/me/friend-requests/incoming", friendship::incoming);
             config.routes.get("/api/me/friend-requests/outgoing", friendship::outgoing);
@@ -136,6 +141,43 @@ class Task04HttpTest {
         verify(ACCOUNTS).register(input);
         verifyNoMoreInteractions(ACCOUNTS);
         verifyNoInteractions(USERS, REQUESTS, FRIENDSHIPS);
+    }
+
+    @Test
+    void logsInWithoutActorHeader() throws Exception {
+        var input = new LoginRequest("Анна");
+        when(ACCOUNTS.login(input)).thenReturn(new UserSummary("U6", "Анна"));
+        assertObject(loginRequest("{\"login\":\"Анна\"}"), "{\"id\":\"U6\",\"login\":\"Анна\"}");
+        verify(ACCOUNTS).login(input);
+        verifyNoMoreInteractions(ACCOUNTS);
+        verifyNoInteractions(USERS, REQUESTS, FRIENDSHIPS);
+    }
+
+    @Test
+    void rejectsUnknownLogin() throws Exception {
+        when(ACCOUNTS.login(new LoginRequest("missing")))
+                .thenThrow(new ServiceFailure(ServiceFailure.Reason.NOT_FOUND, "User not found"));
+        assertEquals("User not found", assertProblem(loginRequest("{\"login\":\"missing\"}"), 404, "Not Found").getString("detail"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidLogins")
+    void rejectsInvalidLoginBeforeLookup(String login) throws Exception {
+        assertProblem(loginRequest(new JSONObject().put("login", login).toString()), 400, "Bad Request");
+        verifyNoInteractions(ACCOUNTS);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"login\":null}", "{\"login\":42}", "{\"login\":\"user1\",\"password\":\"x\"}"})
+    void rejectsMalformedLoginPayload(String body) throws Exception {
+        assertProblem(loginRequest(body), 400, "Bad Request");
+        verifyNoInteractions(ACCOUNTS);
+    }
+
+    private static HttpResponse<String> loginRequest(String body) throws Exception {
+        return execute(HttpRequest.newBuilder(uri("/api/login")).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build());
     }
 
     @Test
@@ -396,22 +438,26 @@ class Task04HttpTest {
     }
 
     @Test
-    void publishesExactlyNineOperationsIdenticalToTargetContract() throws Exception {
+    void publishesTwelveSelectedOperationsIdenticalToTargetContract() throws Exception {
         // Проверяем опубликованные описания, а не только наличие маршрутов в целевом YAML.
         Map<String, Object> contract = new YAMLMapper().readValue(get("/v3/api-docs/contract.yaml").body(), new TypeReference<>() {});
         Map<String, Object> json = new JsonMapper().readValue(get("/v3/api-docs").body(), new TypeReference<>() {});
         Map<String, Object> yaml = new YAMLMapper().readValue(get("/v3/api-docs.yaml").body(), new TypeReference<>() {});
         assertEquals(json, yaml);
-        var expected = Map.of(
-                "/api/users", "post",
-                "/api/friend-requests", "post",
-                "/api/me/friend-requests/incoming", "get",
-                "/api/me/friend-requests/outgoing", "get",
-                "/api/friend-requests/{requestId}/accept", "post",
-                "/api/friend-requests/{requestId}/reject", "post",
-                "/api/friend-requests/{requestId}/cancel", "post",
-                "/api/me/friends", "get",
-                "/api/me/friends/{friendId}", "delete");
+        var expected = Map.ofEntries(
+                Map.entry("/api/users", "post"),
+                Map.entry("/api/login", "post"),
+                Map.entry("/api/me", "get"),
+                Map.entry("/api/users/search", "get"),
+                Map.entry("/api/referrals/validate", "get"),
+                Map.entry("/api/friend-requests", "post"),
+                Map.entry("/api/me/friend-requests/incoming", "get"),
+                Map.entry("/api/me/friend-requests/outgoing", "get"),
+                Map.entry("/api/friend-requests/{requestId}/accept", "post"),
+                Map.entry("/api/friend-requests/{requestId}/reject", "post"),
+                Map.entry("/api/friend-requests/{requestId}/cancel", "post"),
+                Map.entry("/api/me/friends", "get"),
+                Map.entry("/api/me/friends/{friendId}", "delete"));
         var actualPaths = (Map<?, ?>) json.get("paths");
         var contractPaths = (Map<?, ?>) contract.get("paths");
         assertEquals(expected.keySet(), actualPaths.keySet());
@@ -424,6 +470,8 @@ class Task04HttpTest {
         assertEquals(contract.get("security"), json.get("security"));
         var registration = (Map<?, ?>) ((Map<?, ?>) actualPaths.get("/api/users")).get("post");
         assertEquals(List.of(), registration.get("security"));
+        var login = (Map<?, ?>) ((Map<?, ?>) actualPaths.get("/api/login")).get("post");
+        assertEquals(List.of(), login.get("security"));
     }
 
     @Test

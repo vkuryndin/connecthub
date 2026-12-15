@@ -31,16 +31,14 @@ public record ApplicationConfig(String databaseUrl, String databaseUsername,
     public ApplicationConfig(String databaseUrl, String databaseUsername, String databasePassword,
                              String environment, int port, List<String> migrationLocations) {
         this(databaseUrl, databaseUsername, databasePassword, environment, port, migrationLocations,
-                defaultDiagnostics(environment));
+                DEFAULT_DIAGNOSTICS_ENABLED);
     }
 
-    private static boolean defaultDiagnostics(String environment) {
-        return "local".equals(environment) || "test".equals(environment) || "ci".equals(environment);
-    }
+    private static final boolean DEFAULT_DIAGNOSTICS_ENABLED = true;
 
-    private static boolean diagnostics(Map<String, String> env, String environment) {
+    private static boolean diagnostics(Map<String, String> env) {
         String value = env.get("APP_DIAGNOSTICS_ENABLED");
-        if (value == null) return defaultDiagnostics(environment);
+        if (value == null) return DEFAULT_DIAGNOSTICS_ENABLED;
         if ("true".equalsIgnoreCase(value)) return true;
         if ("false".equalsIgnoreCase(value)) return false;
         throw new IllegalArgumentException("Invalid APP_DIAGNOSTICS_ENABLED");
@@ -64,7 +62,7 @@ public record ApplicationConfig(String databaseUrl, String databaseUsername,
                 env.getOrDefault("DB_USERNAME", "appuser"),
                 env.get("DB_PASSWORD"), environment,
                 port,
-                List.of("classpath:db/migration"), diagnostics(env, environment));
+                List.of("classpath:db/migration"), diagnostics(env));
     }
 
     // The record contains credentials; keep its diagnostic representation deliberately limited.

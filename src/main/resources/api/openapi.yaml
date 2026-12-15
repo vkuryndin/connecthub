@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Сервис друзей и реферальных приглашений
-  version: 1.0.0
+  version: 0.5.0
   description: |-
     Целевой контракт команды для реализации. Реализованные маршруты перечислены в /v3/api-docs.
 
@@ -9,7 +9,8 @@ info:
 
     ### Идентификация
 
-    Регистрация открыта всем. У сервиса одна роль — зарегистрированный пользователь.
+    Регистрация, проверка реферального кода и учебный вход по логину открыты всем. У сервиса одна роль — зарегистрированный пользователь.
+    `POST /api/login` возвращает ID существующего пользователя по точному логину без пароля и без `X-User-Id`.
     Для остальных операций передавайте ID зарегистрированного пользователя в тестовом
     заголовке `X-User-Id`. В Swagger UI введите этот ID через **Authorize**. Маршруты `/api/me` относятся
     к текущему пользователю. Заголовок имитирует уже установленную личность в учебном прототипе.
@@ -26,7 +27,7 @@ info:
     Перед каждым сценарием подготовьте соответствующее исходное состояние. Для операций над заявкой используйте
     ID из ответа на её отправку. В примерах этот ID обозначен как `R1`.
 
-    Для регистрации и отправки заявки передавайте JSON с заголовком `Content-Type: application/json`.
+    Для регистрации, входа и отправки заявки передавайте JSON с заголовком `Content-Type: application/json`.
     Ошибки приложения приходят в формате `application/problem+json`. В ответах HTTP-заголовок
     `X-Request-Id` содержит UUID для поиска запроса в журнале.
 
@@ -58,6 +59,98 @@ tags:
 security:
   - UserIdHeader: []
 paths:
+  /api/login:
+    post:
+      tags: [Регистрация]
+      operationId: loginUser
+      summary: Войти по логину
+      description: Учебная идентификация без пароля. Возвращает ID и логин существующего пользователя. Регистр и пробелы учитываются; новые пользователи не создаются.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              login: user1
+      responses:
+        '200':
+          description: Пользователь найден.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSummary'
+        '400':
+          description: Некорректный логин или JSON.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Пользователь с таким логином не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
+  /api/me:
+    get:
+      tags: [Регистрация]
+      operationId: getCurrentUser
+      summary: Получить текущего пользователя
+      responses:
+        '200':
+          description: ID, логин и сведения о пригласившем при наличии.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
+  /api/users/search:
+    get:
+      tags: [Регистрация]
+      operationId: searchUsers
+      summary: Точный поиск по логину или ID
+      description: До двух совпадений; собственный аккаунт исключён. Регистр символов учитывается.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      responses:
+        '200':
+          description: Найденные пользователи, включая пустой массив.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 2
+                items:
+                  $ref: '#/components/schemas/UserSummary'
+        '400':
+          $ref: '#/components/responses/InvalidQuery'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/users:
     post:
       tags: [Регистрация]
@@ -195,6 +288,44 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/DatabaseUnavailable'
+  /api/referrals/validate:
+    get:
+      tags: [Реферальные приглашения]
+      operationId: validateReferralCode
+      summary: Проверить существование реферального кода
+      description: Открытая проверка перед регистрацией. Не создаёт пользователя или приглашение. Возвращает false для неизвестного кода правильного формата.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Z0-9]{8}$'
+          example: DEMO0001
+      responses:
+        '200':
+          description: Результат проверки.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid]
+                properties:
+                  valid:
+                    type: boolean
+              example:
+                valid: true
+        '400':
+          description: Код отсутствует или имеет неправильный формат.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /api/me/referral-code:
     get:
       tags: [Реферальные приглашения]
@@ -233,6 +364,9 @@ paths:
         Удаление дружбы сохраняет реферальную связь.
 
         После регистрации `U6` по коду `DEMO0001` в списке `U1` один приглашённый. У `U2` в этом сценарии список пуст.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
       responses:
         '200':
           description: Список приглашённых и их общее количество.
@@ -242,7 +376,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InvitedUsers'
+                oneOf:
+                  - $ref: '#/components/schemas/InvitedUsers'
+                  - $ref: '#/components/schemas/UserPage'
               examples:
                 withUsers:
                   summary: Один приглашённый у U1
@@ -256,6 +392,8 @@ paths:
                   value:
                     total: 0
                     users: []
+        '400':
+          $ref: '#/components/responses/InvalidQuery'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -388,6 +526,9 @@ paths:
         ID заявки, ID отправителя и статус `pending`.
 
         После отправки заявки от `U2` к `U3` заявка видна во входящих у `U3`. У `U2` в этом сценарии список пуст.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
       responses:
         '200':
           description: Входящие заявки, ожидающие решения.
@@ -397,9 +538,11 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/IncomingFriendRequest'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/IncomingFriendRequest'
+                  - $ref: '#/components/schemas/IncomingPage'
               examples:
                 pending:
                   summary: Входящая заявка у U3
@@ -410,6 +553,8 @@ paths:
                 empty:
                   summary: Пустой список у U2
                   value: []
+        '400':
+          $ref: '#/components/responses/InvalidQuery'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -530,6 +675,9 @@ paths:
         Каждый друг встречается в списке один раз.
 
         После принятия заявки от `U2` к `U3` пользователи видят друг друга в своих списках друзей.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
       responses:
         '200':
           description: Список текущих друзей.
@@ -539,9 +687,11 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/UserSummary'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/UserSummary'
+                  - $ref: '#/components/schemas/UserPage'
               examples:
                 friendsOfU2:
                   summary: Список друзей U2
@@ -556,6 +706,8 @@ paths:
                 empty:
                   summary: Дружеских связей нет
                   value: []
+        '400':
+          $ref: '#/components/responses/InvalidQuery'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -601,6 +753,15 @@ paths:
       operationId: listOutgoingFriendRequests
       summary: 🟥 Дополнительно по заданию. Получить исходящие заявки
       description: Возвращает заявки текущего пользователя с ID заявки, ID получателя и текущим статусом.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: status
+          in: query
+          description: Фильтр статуса; при его наличии используется формат пагинации.
+          schema:
+            type: string
+            enum: [pending, accepted, rejected, cancelled]
       responses:
         '200':
           description: Список отправленных заявок.
@@ -610,9 +771,11 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/OutgoingFriendRequest'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/OutgoingFriendRequest'
+                  - $ref: '#/components/schemas/OutgoingPage'
               examples:
                 pending:
                   summary: У U2 есть открытая заявка к U3
@@ -629,6 +792,8 @@ paths:
                 empty:
                   summary: Исходящих заявок нет
                   value: []
+        '400':
+          $ref: '#/components/responses/InvalidQuery'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -703,6 +868,23 @@ components:
       name: X-User-Id
       description: Тестовый заголовок с ID зарегистрированного пользователя (1–128 символов, без управляющих символов), например `U1`.
   parameters:
+    Page:
+      name: page
+      in: query
+      description: Номер страницы с нуля. При наличии page или size ответ содержит items, total, page, size. Без параметров сохраняется прежний формат. Произведение page и size не должно превышать 2147483647.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      description: Количество записей на странице.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
     RequestId:
       name: requestId
       in: path
@@ -718,6 +900,12 @@ components:
         type: string
         format: uuid
   responses:
+    InvalidQuery:
+      description: Некорректные параметры поиска, пагинации или фильтра.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Error'
     RequestTooLarge:
       description: Размер тела JSON-запроса превышает 16 КиБ.
       headers:
@@ -826,6 +1014,109 @@ components:
             status: 404
             detail: Заявка с указанным ID не найдена.
   schemas:
+    UserProfile:
+      type: object
+      additionalProperties: false
+      required: [id, login]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        login:
+          $ref: '#/components/schemas/Login'
+        inviterId:
+          $ref: '#/components/schemas/UserId'
+        inviterLogin:
+          $ref: '#/components/schemas/Login'
+    IncomingRequestDetails:
+      type: object
+      additionalProperties: false
+      required: [id, senderId, senderLogin, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/FriendRequestId'
+        senderId:
+          $ref: '#/components/schemas/UserId'
+        senderLogin:
+          $ref: '#/components/schemas/Login'
+        status:
+          $ref: '#/components/schemas/PendingStatus'
+    OutgoingRequestDetails:
+      type: object
+      additionalProperties: false
+      required: [id, recipientId, recipientLogin, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/FriendRequestId'
+        recipientId:
+          $ref: '#/components/schemas/UserId'
+        recipientLogin:
+          $ref: '#/components/schemas/Login'
+        status:
+          type: string
+          enum: [pending, accepted, rejected, cancelled]
+    UserPage:
+      type: object
+      additionalProperties: false
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/UserSummary'
+        total:
+          type: integer
+          minimum: 0
+          description: Общее число подходящих записей.
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    IncomingPage:
+      type: object
+      additionalProperties: false
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/IncomingRequestDetails'
+        total:
+          type: integer
+          minimum: 0
+          description: Общее число подходящих записей.
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    OutgoingPage:
+      type: object
+      additionalProperties: false
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OutgoingRequestDetails'
+        total:
+          type: integer
+          minimum: 0
+          description: Общее число подходящих записей.
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
     UserId:
       type: string
       minLength: 1
@@ -852,6 +1143,13 @@ components:
       pattern: '^[A-Z0-9]{8}$'
       description: Постоянный реферальный код из восьми заглавных латинских букв и цифр.
       example: DEMO0001
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [login]
+      properties:
+        login:
+          $ref: '#/components/schemas/Login'
     Registration:
       type: object
       additionalProperties: false

@@ -1,5 +1,8 @@
 package org.connecthub.friendship.connection;
 
+import org.connecthub.common.Page;
+import org.connecthub.common.PageRequest;
+
 import org.connecthub.common.TransactionManager;
 import org.connecthub.friendship.connection.persistence.FriendshipRepository;
 import org.connecthub.friendship.UserPair;
@@ -45,4 +48,9 @@ public final class FriendshipService implements Friendships {
         }
     }
 
+
+    @Override
+    public Page<UserSummary> friends(String actorId, PageRequest page) {
+        return transactions.execute(session -> repository.friends(session, actorId, page));
+    }
 }
