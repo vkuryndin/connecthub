@@ -6,7 +6,7 @@ import { Empty } from '../components/EmptyStates';
 import { Failure, Loading } from '../components/Feedback';
 import { useAction } from '../hooks/useAction';
 import { UserCell } from '../components/UserCell';
-import { friendButtonLabels, friendEligibility, loadRelationships } from './friend-eligibility';
+import { friendButtonLabels } from './friend-eligibility';
 
 export function AddFriend({ open, onClose, id }: {
     open: boolean;
@@ -20,25 +20,15 @@ export function AddFriend({ open, onClose, id }: {
         queryFn: ({ signal }) => api.search(id, term, signal),
         enabled: open && term.length > 0,
         staleTime: 0,
-    });
-    const relationships = useQuery({
-        // useAction invalidates the friends prefix after every relationship mutation.
-        queryKey: [...keys.user(id), 'friends', 'add-friend-check', term],
-        queryFn: ({ signal }) => loadRelationships(id, signal),
-        enabled: open && !!term && query.isSuccess && !!query.data.length,
-        staleTime: 0,
         retry: false,
     });
     const action = useAction((recipientId: string) => api.send(id, recipientId), 'Заявка отправлена');
-    const checking = query.fetchStatus !== 'idle' || relationships.fetchStatus !== 'idle' || relationships.isPending;
-    const ready = !checking && query.isSuccess && relationships.isSuccess;
 
     function search(e: FormEvent) {
         e.preventDefault();
         if (!input.trim() || action.isPending) return;
         if (term === input) {
             void query.refetch();
-            if (query.data?.length) void relationships.refetch();
         } else {
             setTerm(input);
         }
@@ -62,11 +52,9 @@ export function AddFriend({ open, onClose, id }: {
                 </Stack>
             </Box>
             <Box mt={2}>
-                {term && (query.isPending ? <Loading /> : query.isError ? <Failure error={query.error} retry={() => void query.refetch()}/> : query.data?.length === 0 ? <Empty title="Пользователи не найдены"/> : <Stack divider={<Divider flexItem/>} spacing={2}>
-                    {relationships.isError && <Failure error={relationships.error} retry={() => void relationships.refetch()}/>}
+                {term && (query.isPending || query.fetchStatus !== 'idle' ? <Loading /> : query.isError ? <Failure error={query.error} retry={() => void query.refetch()}/> : query.data?.length === 0 ? <Empty title="Пользователи не найдены"/> : <Stack divider={<Divider flexItem/>} spacing={2}>
                     {query.data?.map(u => {
-                        const state = ready ? friendEligibility(id, u.id, relationships.data) : undefined;
-                        const label = state ? friendButtonLabels[state] : relationships.isError ? 'Не удалось проверить' : 'Проверяем статус…';
+                        const state = u.relationship;
                         return <Stack
                             direction={{ xs: 'column', sm: 'row' }}
                             alignItems={{ xs: 'stretch', sm: 'center' }}
@@ -80,11 +68,11 @@ export function AddFriend({ open, onClose, id }: {
                                     disabled={action.isPending || state !== 'available'}
                                     onClick={() => {
                                         if (state === 'available' && !action.isPending) {
-                                            // The server still validates the operation if another user changes the state meanwhile.
-                                            action.mutate(u.id, { onError: () => void relationships.refetch() });
+                                            // За время между поиском и отправкой состояние пары могло измениться.
+                                            action.mutate(u.id, { onError: () => void query.refetch() });
                                         }
                                     }}>
-                                    {label}
+                                    {friendButtonLabels[state]}
                                 </Button>
                                 {state === 'incoming' && <Typography variant="caption" color="text.secondary">Ответьте в разделе «Заявки в друзья».</Typography>}
                             </Stack>

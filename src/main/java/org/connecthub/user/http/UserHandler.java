@@ -64,6 +64,11 @@ public final class UserHandler {
     }
 
     public void search(Context ctx) {
-        ctx.json(accounts.search(currentUser.requireId(ctx), ctx.queryParam("q")));
+        String actorId = currentUser.requireId(ctx);
+        String include = ctx.queryParam("includeRelationship");
+        if (include != null && !include.equals("true") && !include.equals("false")) {
+            throw new io.javalin.http.BadRequestResponse("Укажите true или false для includeRelationship.");
+        }
+        ctx.json(accounts.search(actorId, ctx.queryParam("q"), "true".equals(include)));
     }
 }

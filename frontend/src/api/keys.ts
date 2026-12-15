@@ -7,5 +7,5 @@ export const keys = {
     incoming: (id: string, page: number, size: number) => ['user', id, 'incoming', page, size] as const,
     outgoing: (id: string, page: number, size: number, status?: Status) => ['user', id, 'outgoing', page, size, status ?? 'all'] as const,
     referrals: (id: string, page: number, size: number) => ['user', id, 'referrals', page, size] as const,
-    search: (id: string, q: string) => ['user', id, 'search', q] as const,
+    search: (id: string, q: string) => ['user', id, 'friends', 'search', q] as const,
 };

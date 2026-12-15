@@ -1,4 +1,4 @@
-import type { Incoming, Outgoing, Page, Profile, Registered, Status, User } from './types';
+import type { Incoming, Outgoing, Page, Profile, Registered, Status, User, UserSearchResult } from './types';
 export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 export const isString = (value: unknown): value is string => typeof value === 'string';
 export const isNonEmptyString = (value: unknown): value is string => isString(value) && /\S/u.test(value);
@@ -19,7 +19,10 @@ export const isSent = (v: unknown): v is {
     id: string;
     status: Status;
 } => isObject(v) && isNonEmptyString(v.id) && isStatus(v.status);
-export const isUsers = (v: unknown): v is User[] => Array.isArray(v) && v.every(isUser);
+export const isSearchResults = (v: unknown): v is UserSearchResult[] =>
+    Array.isArray(v) && v.length <= 2 && v.every(item => isUser(item) && 'relationship' in item &&
+        (item.relationship === 'friend' || item.relationship === 'incoming' ||
+         item.relationship === 'outgoing' || item.relationship === 'available'));
 export function pageValidator<T>(item: (v: unknown) => v is T, page: number, size: number) {
     return (v: unknown): v is Page<T> => isObject(v) && Array.isArray(v.items) && v.items.every(item)
         && isNonNegativeInteger(v.total) && v.page === page && v.size === size && v.items.length <= size;

@@ -2,6 +2,9 @@ export interface User {
     id: string;
     login: string;
 }
+export interface UserSearchResult extends User {
+    relationship: 'friend' | 'incoming' | 'outgoing' | 'available';
+}
 export interface Profile extends User {
     inviterId?: string | null;
     inviterLogin?: string | null;

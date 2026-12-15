@@ -3,6 +3,7 @@ package org.connecthub.user;
 import org.connecthub.common.TransactionManager;
 import org.connecthub.user.dto.LoginRequest;
 import org.connecthub.user.dto.UserSummary;
+import org.connecthub.user.dto.UserSearchResult;
 import org.connecthub.user.dto.RegisteredUser;
 import org.connecthub.user.dto.RegistrationRequest;
 import org.connecthub.user.persistence.UserRepository;
@@ -122,11 +123,11 @@ public final class AccountService implements Accounts {
     }
 
     @Override
-    public java.util.List<org.connecthub.user.dto.UserSummary> search(String actorId, String query) {
+    public java.util.List<UserSearchResult> search(String actorId, String query, boolean includeRelationship) {
         if (query == null || query.isBlank() || query.codePointCount(0, query.length()) > 255
                 || !query.matches(org.connecthub.common.IdentifierRules.SAFE_TEXT)) {
             throw new ServiceFailure(ServiceFailure.Reason.INVALID_INPUT, "Enter a valid login or ID");
         }
-        return transactions.execute(session -> repository.search(session, actorId, query));
+        return transactions.execute(session -> repository.search(session, actorId, query, includeRelationship));
     }
 }

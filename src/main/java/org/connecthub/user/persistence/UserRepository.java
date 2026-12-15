@@ -2,6 +2,7 @@ package org.connecthub.user.persistence;
 
 import org.hibernate.Session;
 import org.connecthub.user.dto.UserSummary;
+import org.connecthub.user.dto.UserSearchResult;
 
 import java.util.Optional;
 
@@ -51,12 +52,27 @@ public final class UserRepository {
                 .setParameter("actorId", actorId).uniqueResultOptional();
     }
 
-    public java.util.List<org.connecthub.user.dto.UserSummary> search(Session session, String actorId, String query) {
-        return session.createSelectionQuery("""
-                select new org.connecthub.user.dto.UserSummary(u.id, u.login)
-                from UserEntity u where u.id <> :actorId and (u.id = :q or u.login = :q)
+    public java.util.List<UserSearchResult> search(Session session, String actorId, String query,
+                                                  boolean includeRelationship) {
+        // На одну пару приходится не более одной дружбы и одной открытой заявки.
+        // Закрытые заявки не мешают повторной отправке после удаления из друзей.
+        String select = includeRelationship ? """
+                select u.id, u.login, case
+                    when f.user_low_id is not null then 'friend'
+                    when r.sender_id = :actorId then 'outgoing'
+                    when r.recipient_id = :actorId then 'incoming'
+                    else 'available' end as relationship
+                from users u
+                left join friendships f on f.user_low_id = least(u.id, :actorId)
+                    and f.user_high_id = greatest(u.id, :actorId)
+                left join friend_requests r on r.status = 'pending'
+                    and least(r.sender_id, r.recipient_id) = least(u.id, :actorId)
+                    and greatest(r.sender_id, r.recipient_id) = greatest(u.id, :actorId)
+                """ : "select u.id, u.login, cast(null as text) as relationship from users u ";
+        return session.createNativeQuery(select + """
+                where u.id <> :actorId and (u.id = :q or u.login = :q)
                 order by u.id
-                """, org.connecthub.user.dto.UserSummary.class)
+                """, UserSearchResult.class)
                 .setParameter("actorId", actorId).setParameter("q", query).setMaxResults(2).getResultList();
     }
 }

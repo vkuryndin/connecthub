@@ -2,6 +2,7 @@ package org.connecthub.user;
 
 import org.connecthub.user.dto.LoginRequest;
 import org.connecthub.user.dto.UserSummary;
+import org.connecthub.user.dto.UserSearchResult;
 import org.connecthub.user.dto.RegistrationRequest;
 import org.connecthub.user.dto.RegisteredUser;
 
@@ -12,5 +13,5 @@ public interface Accounts extends UserLookup {
     boolean referralCodeExists(String code);
 
     org.connecthub.user.dto.UserProfile profile(String actorId);
-    java.util.List<org.connecthub.user.dto.UserSummary> search(String actorId, String query);
+    java.util.List<UserSearchResult> search(String actorId, String query, boolean includeRelationship);
 }

@@ -433,12 +433,45 @@ class ConnectHubAcceptanceTest {
         assertEquals("user6", profile.getString("login"));
         assertEquals("U1", profile.getString("inviterId"));
         assertEquals("user1", profile.getString("inviterLogin"));
-        assertEquals("U2", new JSONArray(request("GET", "/api/users/search?q=user2", id, null, 200)).getJSONObject(0).getString("id"));
+        var match = new JSONArray(request("GET", "/api/users/search?q=user2", id, null, 200)).getJSONObject(0);
+        assertEquals("U2", match.getString("id"));
+        assertEquals(java.util.Set.of("id", "login"), match.keySet());
         assertEquals(1, new JSONArray(request("GET", "/api/users/search?q=U2", id, null, 200)).length());
         assertTrue(new JSONArray(request("GET", "/api/users/search?q=user6", id, null, 200)).isEmpty());
         assertTrue(new JSONArray(request("GET", "/api/users/search?q=not_found", id, null, 200)).isEmpty());
         request("GET", "/api/users/search?q=", id, null, 400);
         request("GET", "/api/me", "unknown", null, 401);
+    }
+
+    @Test
+    void searchReportsOnlyCurrentRelationshipsForEachExactMatch() throws Exception {
+        String path = "/api/users/search?includeRelationship=true&q=";
+        var other = register("{\"login\":\"U2\"}");
+        assertTrue(new JSONArray(request("GET", path + "user1", "U1", null, 200)).isEmpty());
+        request("GET", path + "user2", null, null, 401);
+        request("GET", "/api/users/search?q=U2&includeRelationship=x", "U1", null, 400);
+        for (String decision : java.util.List.of("reject", "cancel", "accept")) {
+            assertEquals("available", relationship("U1", "user2"));
+            String rid = send("U1", "U2");
+            assertEquals("incoming", relationship("U2", "U1"));
+            var matches = new JSONArray(request("GET", path + "U2", "U1", null, 200));
+            assertEquals(2, matches.length());
+            assertEquals("U2", matches.getJSONObject(0).getString("id"));
+            assertEquals("outgoing", matches.getJSONObject(0).getString("relationship"));
+            assertEquals(other.getString("id"), matches.getJSONObject(1).getString("id"));
+            assertEquals("available", matches.getJSONObject(1).getString("relationship"));
+            request("POST", "/api/friend-requests/" + rid + "/" + decision,
+                    decision.equals("cancel") ? "U1" : "U2", null, 200);
+        }
+        assertEquals("friend", relationship("U1", "user2"));
+        assertEquals("friend", relationship("U2", "U1"));
+        request("DELETE", "/api/me/friends/U2", "U1", null, 204);
+        assertEquals("available", relationship("U1", "user2"));
+    }
+
+    private String relationship(String actor, String query) throws Exception {
+        String path = "/api/users/search?includeRelationship=true&q=" + query;
+        return new JSONArray(request("GET", path, actor, null, 200)).getJSONObject(0).getString("relationship");
     }
 
     @Test
@@ -450,22 +483,33 @@ class ConnectHubAcceptanceTest {
         assertEquals(2, first.getInt("total"));
         assertEquals(1, first.getJSONArray("items").length());
         assertNotEquals(first.getJSONArray("items").getJSONObject(0).getString("id"), second.getJSONArray("items").getJSONObject(0).getString("id"));
-        assertTrue(page("/api/me/referrals?page=2&size=1", "U1").getJSONArray("items").isEmpty());
+        assertEmptyPage("/api/me/referrals", "U1", 2);
         assertEquals(2, new JSONObject(request("GET", "/api/me/referrals", "U1", null, 200)).getJSONArray("users").length());
         String rid = new JSONObject(request("POST", "/api/friend-requests", "U2", "{\"recipientId\":\"U3\"}", 200)).getString("id");
         var incoming = page("/api/me/friend-requests/incoming?page=0&size=1", "U3");
         assertEquals("user2", incoming.getJSONArray("items").getJSONObject(0).getString("senderLogin"));
+        assertEmptyPage("/api/me/friend-requests/incoming", "U3", 1);
+        assertEmptyPage("/api/me/friend-requests/outgoing", "U2", 1);
+        assertEmptyPage("/api/me/friends", "U2", 0);
         var outgoing = page("/api/me/friend-requests/outgoing?page=0&size=1&status=pending", "U2");
         assertEquals("user3", outgoing.getJSONArray("items").getJSONObject(0).getString("recipientLogin"));
         request("POST", "/api/friend-requests/" + rid + "/accept", "U3", null, 200);
         assertEquals(0, page("/api/me/friend-requests/outgoing?status=pending", "U2").getInt("total"));
         assertEquals(1, page("/api/me/friend-requests/outgoing?status=accepted", "U2").getInt("total"));
         assertEquals("U3", page("/api/me/friends?page=0&size=1", "U2").getJSONArray("items").getJSONObject(0).getString("id"));
+        assertEmptyPage("/api/me/friends", "U2", 1);
         assertFalse(new JSONArray(request("GET", "/api/me/friends", "U2", null, 200)).isEmpty());
         for (String query : java.util.List.of("page=-1", "size=0", "size=101", "page=x", "page=2147483647&size=100")) {
             request("GET", "/api/me/friends?" + query, "U2", null, 400);
         }
         request("GET", "/api/me/friend-requests/outgoing?status=invalid", "U2", null, 400);
+    }
+
+    private void assertEmptyPage(String path, String user, int total) throws Exception {
+        var result = page(path + "?page=" + total + "&size=1", user);
+        assertEquals(total, result.getInt("total"));
+        assertEquals(total, result.getInt("page"));
+        assertTrue(result.getJSONArray("items").isEmpty());
     }
 
     private JSONObject page(String path, String user) throws Exception {

@@ -124,7 +124,7 @@ paths:
       tags: [Регистрация]
       operationId: searchUsers
       summary: Точный поиск по логину или ID
-      description: До двух совпадений; собственный аккаунт исключён. Регистр символов учитывается.
+      description: До двух совпадений с учётом регистра. Собственный аккаунт исключён. При includeRelationship=true для каждого совпадения возвращается поле relationship.
       parameters:
         - name: q
           in: query
@@ -133,6 +133,12 @@ paths:
             type: string
             minLength: 1
             maxLength: 255
+        - name: includeRelationship
+          in: query
+          description: Включить состояние дружбы или открытой заявки относительно текущего пользователя.
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Найденные пользователи, включая пустой массив.
@@ -142,7 +148,7 @@ paths:
                 type: array
                 maxItems: 2
                 items:
-                  $ref: '#/components/schemas/UserSummary'
+                  $ref: '#/components/schemas/UserSearchResult'
         '400':
           $ref: '#/components/responses/InvalidQuery'
         '401':
@@ -1188,6 +1194,19 @@ components:
       properties:
         referralCode:
           $ref: '#/components/schemas/ReferralCode'
+    UserSearchResult:
+      type: object
+      additionalProperties: false
+      required: [id, login]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        login:
+          $ref: '#/components/schemas/Login'
+        relationship:
+          type: string
+          enum: [available, friend, incoming, outgoing]
+          description: Можно отправить заявку, уже друзья, есть входящая или исходящая заявка соответственно.
     UserSummary:
       type: object
       additionalProperties: false

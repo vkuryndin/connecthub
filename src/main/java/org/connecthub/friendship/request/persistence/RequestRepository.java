@@ -4,6 +4,7 @@ import org.connecthub.friendship.dto.IncomingRequestDetails;
 import org.connecthub.friendship.dto.OutgoingRequestDetails;
 
 import org.connecthub.common.Page;
+import org.connecthub.common.PageQuery;
 import org.connecthub.common.PageRequest;
 
 import jakarta.persistence.LockModeType;
@@ -14,6 +15,7 @@ import org.connecthub.user.persistence.UserEntity;
 import org.hibernate.Session;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.connecthub.friendship.dto.OutgoingRequest;
 
@@ -82,34 +84,28 @@ public final class RequestRepository {
     }
 
     public Page<IncomingRequestDetails> incoming(Session session, String recipientId, PageRequest page) {
-        var total = session.createSelectionQuery("""
-                select count(r) from FriendRequestEntity r where r.recipientId = :actorId and r.status = 'pending'
-                """, Long.class).setParameter("actorId", recipientId).getSingleResult();
-        if (total <= page.offset()) return page.result(List.of(), total);
-        var items = session.createSelectionQuery("""
-                select new org.connecthub.friendship.dto.IncomingRequestDetails(r.id, r.senderId, u.login, r.status)
-                from FriendRequestEntity r join UserEntity u on u.id = r.senderId
-                where r.recipientId = :actorId and r.status = 'pending' order by r.id
-                """, IncomingRequestDetails.class).setParameter("actorId", recipientId)
-                .setFirstResult(page.offset()).setMaxResults(page.size()).getResultList();
-        return page.result(items, total);
+        return PageQuery.fetch(session, page, """
+                select r.id, r.sender_id, u.login, r.status
+                from friend_requests r left join users u on u.id = r.sender_id
+                where r.recipient_id = :actorId and r.status = 'pending'
+                """, Map.of("actorId", recipientId),
+                row -> new IncomingRequestDetails(row.get("id", String.class), row.get("sender_id", String.class),
+                        row.get("login", String.class), row.get("status", String.class)));
     }
 
     public Page<OutgoingRequestDetails> outgoing(Session session, String senderId, PageRequest page, String status) {
-        String filter = status == null ? "" : " and r.status = :status";
-        var count = session.createSelectionQuery("select count(r) from FriendRequestEntity r where r.senderId = :actorId" + filter, Long.class)
-                .setParameter("actorId", senderId);
-        var select = session.createSelectionQuery("""
-                select new org.connecthub.friendship.dto.OutgoingRequestDetails(r.id, r.recipientId, u.login, r.status)
-                from FriendRequestEntity r join UserEntity u on u.id = r.recipientId
-                where r.senderId = :actorId
-                """ + filter + " order by r.id", OutgoingRequestDetails.class).setParameter("actorId", senderId);
+        String sql = """
+                select r.id, r.recipient_id, u.login, r.status
+                from friend_requests r left join users u on u.id = r.recipient_id
+                where r.sender_id = :actorId
+                """;
+        var parameters = Map.of("actorId", senderId);
         if (status != null) {
-            count.setParameter("status", status);
-            select.setParameter("status", status);
+            sql += " and r.status = :status";
+            parameters = Map.of("actorId", senderId, "status", status);
         }
-        long total = count.getSingleResult();
-        if (total <= page.offset()) return page.result(List.of(), total);
-        return page.result(select.setFirstResult(page.offset()).setMaxResults(page.size()).getResultList(), total);
+        return PageQuery.fetch(session, page, sql, parameters,
+                row -> new OutgoingRequestDetails(row.get("id", String.class), row.get("recipient_id", String.class),
+                        row.get("login", String.class), row.get("status", String.class)));
     }
 }

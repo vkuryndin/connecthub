@@ -491,38 +491,31 @@ test('existing friends cannot receive another request; removal makes a new reque
     expect(posts).toBe(1);
 });
 
-test('friend eligibility waits for all pages and fails closed until retry', async ({ page, request }) => {
+test('add friend uses one exact lookup, blocks on failure and retries without loading lists', async ({ page, request }) => {
     const actor = await makeUser(request), friend = await makeUser(request);
     await friendApi(request, actor.id, friend.id);
     await signIn(page, actor.login);
     await page.goto('/friends');
-    const rows = Array.from({ length: 100 }, (_, i) => ({ id: `fixture-${i}`, login: `fixture-${i}` }));
-    let fail = true;
-    let secondPageCalls = 0;
-    await page.route('**/api/me/friends?**', async route => {
-        const params = new URL(route.request().url()).searchParams;
-        if (params.get('size') !== '100') return route.continue();
-        const index = Number(params.get('page'));
-        if (index === 1) {
-            secondPageCalls++;
-            if (fail) return route.fulfill({ status: 503, json: { detail: 'Unavailable' } });
-        }
-        return route.fulfill({ status: 200, json: { items: index === 0 ? rows : [{ id: friend.id, login: friend.login }], total: 101, page: index, size: 100 } });
-    });
-    let posts = 0;
-    page.on('request', r => { if (new URL(r.url()).pathname === '/api/friend-requests' && r.method() === 'POST') posts++; });
+    await expect(userRow(page, friend.login)).toHaveCount(1);
     await page.getByRole('button', { name: 'Добавить друга', exact: true }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('textbox', { name: 'Логин или ID', exact: true }).fill(friend.login);
+    const calls: string[] = [];
+    page.on('request', r => {
+        const url = new URL(r.url());
+        if (url.pathname.startsWith('/api/')) calls.push(url.pathname);
+    });
+    await page.route('**/api/users/search?**', route =>
+        route.fulfill({ status: 503, json: { detail: 'Unavailable' } }), { times: 1 });
     await dialog.getByRole('button', { name: 'Найти', exact: true }).click();
-    await expect(dialog.getByRole('button', { name: 'Не удалось проверить', exact: true })).toBeDisabled();
+    const retry = dialog.getByRole('button', { name: 'Повторить', exact: true });
+    await expect(retry).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Отправить заявку', exact: true })).toHaveCount(0);
-    expect(secondPageCalls).toBeGreaterThan(0);
-    fail = false;
-    await dialog.getByRole('button', { name: 'Повторить', exact: true }).click();
+    expect(calls).toEqual(['/api/users/search']);
+    calls.length = 0;
+    await retry.click();
     await expect(dialog.getByRole('button', { name: 'Уже в друзьях', exact: true })).toBeDisabled();
-    expect(secondPageCalls).toBeGreaterThan(1);
-    expect(posts).toBe(0);
+    expect(calls).toEqual(['/api/users/search']);
 });
 
 test('E2E-12 outgoing filters cover all four statuses', async ({ page, request }) => {
