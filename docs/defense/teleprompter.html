@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ConnectHub · Суфлёр</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#131228;color:#fafaff;font:17px/1.45 system-ui,sans-serif}
+main{max-width:1450px;margin:auto;height:100dvh;padding:clamp(14px,3vw,44px);display:flex;flex-direction:column;gap:18px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{color:#c6c2ff;font-weight:650}#clock{font-variant-numeric:tabular-nums;color:white;font-size:21px}
+#progress{width:100%;margin:0;accent-color:#b3a5ff;cursor:pointer}
+#body{display:grid;grid-template-columns:1.75fr 1fr;gap:4vw;min-height:0;flex:1}
+article{min-height:0;display:flex;flex-direction:column;gap:18px}
+h1{font-size:clamp(22px,2.1vw,32px);line-height:1.18;margin:0;color:#d4cbff}
+#speak{overflow:auto;flex:1;font-size:var(--fs,clamp(23px,2.3vw,36px));line-height:1.42;padding-right:10px;scrollbar-color:#777197 transparent}
+aside{display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto}
+video{width:100%;aspect-ratio:16/9;border-radius:8px;display:block;background:#25223a}
+#hint{color:#badfe7}#status{color:#cbc8e6;font-size:15px}
+button,.btn{font:inherit;background:#322f50;color:white;border:0;border-radius:9px;padding:10px 15px;cursor:pointer;font-weight:550;min-height:42px}
+button:hover,.btn:hover{background:#494368}button:disabled{opacity:.42;cursor:default}
+#play{background:#c9c1ff;color:#241e51}#record{background:#5846cb}#record.active{background:#b12b47}#save{color:#b4ffdc}#paper,[hidden]{display:none}
+@media(max-width:850px){main{gap:10px}#body{display:flex;flex-direction:column;gap:10px}article{flex:1}aside{font-size:14px;display:block;max-height:28vh}video{float:left;width:36%;margin-right:12px}#hint{display:none}.brand{display:none}footer,.row{gap:6px}button,.btn{font-size:14px;padding:7px 10px;min-height:34px}#status{font-size:13px}#clock{font-size:17px}#print{display:none}}
+@media(max-height:500px){main{height:auto}}
+@media print{main{display:none}#paper{display:block;color:black;font:13pt/1.4 Arial}section{break-inside:avoid}h2{font-size:15pt;color:#342f80}}
+</style>
+<main>
+<header><span class="brand">ConnectHub</span><span id="meta"></span><span id="clock"></span></header>
+<input type="range" min="0" max="397" step="0.1" value="0" id="progress" aria-label="Позиция видео">
+<div id="body">
+<article><h1 id="title"></h1><div id="speak" tabindex="0"></div><div id="hint"></div></article>
+<aside>
+<video id="video" muted playsinline preload="auto" src="ConnectHub-voiceover.mp4"></video>
+<div id="status" role="status">Для репетиции нажмите «Старт». Для записи голоса выберите файл ConnectHub-voiceover.mp4 и нажмите «Озвучить».</div>
+<div class="row"><button id="choose">Выбрать MP4</button><input id="file" type="file" accept="video/mp4" hidden><button id="record" disabled>Озвучить</button></div>
+<a id="save" hidden>Скачать видео с голосом</a>
+</aside>
+</div>
+<footer><div class="row"><button id="back">Назад</button><button id="play">Старт</button><button id="next">Дальше</button></div>
+<div class="row"><button id="less">A−</button><button id="more">A+</button><button id="reset">С начала</button><button id="print">Печать</button></div></footer>
+</main><div id="paper"></div>
+<script>
+const cues=[{"title":"ConnectHub","t":"Здравствуйте! Я Валерий Полубояров, тимлид команды номер девять. Представляю ConnectHub, сервис для приглашений и добавления в друзья. Начну с вопроса. Если удалить человека из друзей, что останется от приглашения?","hint":"Сделайте короткую паузу после вопроса.","start":0,"end":15,"label":"Слайд 1 / 11"},{"title":"Задача проекта","t":"Заказчику важно видеть, кто привёл новых пользователей. Допустим, один человек отправил другому ссылку на регистрацию. Как только второй зарегистрируется по этой ссылке, он появится в списке приглашённых. А чтобы стать друзьями, нужно отдельно отправить заявку и получить согласие.","hint":"Покажите разницу между регистрацией по ссылке и принятием заявки.","start":15,"end":39,"label":"Слайд 2 / 11"},{"title":"Архитектура сервиса","t":"Слева на схеме интерфейс на React и TypeScript. Nginx отдаёт его браузеру и передаёт запросы к API на сервер. Серверное приложение на Java состоит из трёх модулей. Один отвечает за пользователей, другой за приглашения, третий за заявки и дружбу. Данные хранятся в PostgreSQL. Когда получатель принимает заявку, сервер меняет её статус и добавляет пару друзей в одной транзакции. Если что-то пойдёт не так, оба изменения откатятся.","hint":"Пройдите слева направо от интерфейса до базы данных. Покажите три модуля сервера.","start":39,"end":76,"label":"Слайд 3 / 11"},{"title":"Регистрация по приглашению","t":"Для регистрации достаточно указать свободный логин. Если он занят, сервер вернёт код 409. В нашем примере первый пользователь регистрируется без приглашения. Сервис выдаёт ему ID и личный код из восьми символов. Второй пользователь переходит по ссылке. Посмотрите на форму слева. Код уже подставился, и приложение его проверило. После регистрации в ответе сервера есть поле inviterId. В нём стоит U6, идентификатор первого пользователя.","hint":"Покажите в форме код приглашения и сравните ID первого пользователя со значением inviterId справа.","start":76,"end":113,"label":"Слайд 4 / 11"},{"title":"Заявка в друзья","t":"Теперь первый пользователь отправляет второму заявку в друзья. Что будет, если один и тот же запрос придёт дважды? Оба раза сервер возвращает заявку R1. У получателя во входящих одна строка. Если за него попробует ответить кто-то другой, сервер вернёт код 403. А если сам получатель отправит встречную заявку, возникнет конфликт с кодом 409. Первая заявка ещё открыта.","hint":"Покажите одну строку во входящих и два разных случая отказа справа.","start":113,"end":145,"label":"Слайд 5 / 11"},{"title":"Принятие заявки","t":"Получатель отклоняет первую заявку. Справа видно, что у неё номер R1 и статус rejected. Теперь можно отправить новую. Она получает другой номер, R2. На этот раз получатель соглашается. После этого каждый видит другого в списке друзей. На главной странице у первого пользователя один друг и один приглашённый. Это один и тот же человек.","hint":"Сравните число друзей и приглашённых на главной странице.","start":145,"end":173,"label":"Слайд 6 / 11"},{"title":"Удаление друга","t":"При удалении из друзей меняется только один счётчик. На главной странице друзей теперь ноль, а приглашённый по-прежнему один. Справа видно, что сервер возвращает того же пользователя с идентификатором U7. Повторное удаление тоже проходит без ошибки. Давайте проверим, как это выглядит в самом приложении. Для записи я повторил основной сценарий на чистой базе.","hint":"Сразу после этого слайда начнётся демонстрация.","start":173,"end":205,"label":"Слайд 7 / 11"},{"label":"Демо 1 / 4","title":"Отправка заявки","start":205,"end":219,"t":"Оба пользователя уже зарегистрированы. Первый открывает список друзей и вводит логин второго. Сервис находит его по логину. Теперь можно отправить заявку.","hint":"Логин user7 появится в строке поиска."},{"label":"Демо 2 / 4","title":"Входящие заявки","start":219,"end":228,"t":"Это экран получателя. Во входящих одна заявка. Нажимаем «Принять», и список входящих пустеет.","hint":"В правом верхнем углу виден аккаунт получателя."},{"label":"Демо 3 / 4","title":"Удаление друга","start":228,"end":241,"t":"Вернёмся в первый аккаунт. В списке появился друг. В меню справа выбираем «Удалить друга» и подтверждаем. Теперь список снова пуст.","hint":"После подтверждения дождитесь пустого списка."},{"label":"Демо 4 / 4","title":"История приглашений","start":241,"end":251,"t":"На главной странице друзей нет, а приглашённый остался. Открываем список. Вот тот же пользователь, которого только что удалили из друзей.","hint":"Дальше появится схема базы данных."},{"title":"Схема БД","t":"Почему история сохраняется? В центре схемы таблица пользователей. Поле inviter_id указывает на того, кто отправил приглашение. Один человек может пригласить многих, а у каждого новичка может быть только один пригласивший. Слева хранятся заявки, в том числе отклонённые. Справа каждая пара друзей занимает одну строку. При удалении из друзей исчезает только эта строка. Обе заявки из примера и информация о приглашении остаются в базе.","hint":"Начните с users и петли приглашений. Затем покажите заявки слева и дружбу справа.","start":251,"end":288,"label":"Слайд 8 / 11"},{"title":"Сценарии приёмки","t":"Сервис прошёл все тринадцать сценариев приёмки. Один из дополнительных тестов проверяет, что случится, если два пользователя одновременно отправят заявки друг другу. Даже в этом случае в базе остаётся только одна открытая заявка. Отдельно проверялись права получателя и сохранность данных после перезапуска. Справа результаты тестов. В число серверных входят и тринадцать сценариев приёмки. Ещё шестьдесят пять тестов проверяют клиентский код, а тридцать девять проходят через интерфейс в браузере.","hint":"Разделите голосом тесты клиентского кода и сквозные UI-тесты в браузере.","start":288,"end":331,"label":"Слайд 9 / 11"},{"title":"Вклад команды","t":"Нас в команде шестеро. Я, Валерий Полубояров, руководил командой, дорабатывал каркас проекта и проводил приёмку. Владимир Курындин подготовил инфраструктуру, HTTP-обработчики и интерфейс. Иван Беликов реализовал регистрацию и отмену заявок. Алексей Кондратьев отвечал за реферальные коды и список приглашённых. Марк Костин работал над отправкой и просмотром входящих заявок. Разработчики описали свои операции, а Михаил Граблевский собрал их в единый контракт API. Он же реализовал принятие и отклонение заявок и управление списком друзей.","hint":"Говорите имена по порядку строк. Не торопитесь.","start":331,"end":374,"label":"Слайд 10 / 11"},{"title":"Итоги проекта","t":"Проект полностью готов. Все функции из задания работают, включая просмотр и отмену исходящих заявок и обработку одновременных запросов. QR-код ведёт в репозиторий. В README есть инструкция по запуску и примеры запросов для проверки. Спасибо за внимание!","hint":"После благодарности оставьте несколько секунд тишины для QR-кода.","start":374,"end":397,"label":"Слайд 11 / 11"}]
+
+const $=id=>document.getElementById(id), v=$('video'), total=cues.at(-1).end
+const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
+const message=t=>$('status').textContent=t
+let i=-1, base=0, start=null, localURL, savedURL, rec, busy=false, drawing, mic, camera, selected=false
+const hasVideo=()=>v.readyState>=1 && !v.error && Math.abs(v.duration-total)<0.3
+const time=()=>hasVideo()?v.currentTime:Math.min(total,base+(start===null?0:(performance.now()-start)/1000))
+function sync(){
+ const t=time(), k=cues.findLastIndex(d=>d.start<=t), d=cues[k], el=$('speak')
+ if(i!==k){
+  i=k
+  $('meta').textContent=d.label+'　'+fmt(d.start)+'–'+fmt(d.end)
+  $('title').textContent=d.title
+  el.textContent=d.t
+  $('hint').textContent=d.hint
+ }
+ el.scrollTop=(el.scrollHeight-el.clientHeight)*Math.max(0,Math.min(1,1.45*(t-d.start)/(d.end-d.start)-.19))
+ $('clock').textContent=fmt(t)+' / '+fmt(total)
+ $('progress').value=t
+ if(t>=total && !hasVideo()){base=total;start=null}
+ $('play').textContent=(hasVideo()?!v.paused:start!==null)?'Пауза':t>=total?'Повторить':t>0?'Продолжить':'Старт'
+ $('back').disabled=busy||!i
+ $('next').disabled=busy||i===cues.length-1
+}
+function seek(t){
+ if(busy)return
+ base=t
+ if(start!==null)start=performance.now()
+ if(hasVideo())v.currentTime=t
+ sync()
+}
+function pause(){base=time();start=null;v.pause();sync()}
+async function play(){
+ if(busy)return
+ if(time()>=total)seek(0)
+ if(hasVideo()){if(v.paused)await v.play();else pause()}
+ else if(start===null)start=performance.now()
+ else pause()
+ sync()
+}
+function lock(on){
+ busy=on
+ for(let id of ['choose','progress','play','reset','print'])$(id).disabled=on
+ $('record').classList.toggle('active',on)
+ $('record').textContent=on?'Остановить':'Озвучить'
+ sync()
+}
+function release(){
+ cancelAnimationFrame(drawing)
+ for(let s of [mic,camera])s?.getTracks().forEach(t=>t.stop())
+ mic=camera=null
+ pause();lock(false);$('record').disabled=!selected
+}
+function stop(){
+ if(rec?.state==='recording'){$('record').disabled=true;rec.stop()}
+}
+async function record(){
+ if(busy){stop();return}
+ if(!selected||!hasVideo())return
+ pause();seek(0);lock(true);$('record').disabled=true
+ const chunks=[]
+ try{
+  message('Разрешите доступ к микрофону. Запись останется на этом устройстве.')
+  mic=await navigator.mediaDevices.getUserMedia({video:false,audio:true})
+  const canvas=document.createElement('canvas')
+  canvas.width=v.videoWidth;canvas.height=v.videoHeight
+  const ctx=canvas.getContext('2d',{alpha:false})
+  function draw(){ctx.drawImage(v,0,0);drawing=requestAnimationFrame(draw)}
+  draw()
+  camera=canvas.captureStream(30)
+  const stream=new MediaStream([...camera.getVideoTracks(),...mic.getAudioTracks()])
+  const type=['video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))
+  rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:2600000,audioBitsPerSecond:128000})
+  let failed=false
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+  rec.onerror=()=>{failed=true}
+  rec.onstop=()=>{
+   const full=v.ended||v.currentTime>=total-.1
+   const mime=rec.mimeType||type
+   release()
+   if(!chunks.length){message('Не удалось записать видео. Попробуйте ещё раз в Chrome.');return}
+   const file=new Blob(chunks,{type:mime})
+   if(savedURL)URL.revokeObjectURL(savedURL)
+   const a=$('save')
+   a.href=savedURL=URL.createObjectURL(file)
+   a.download=(full&&!failed?'ConnectHub':'ConnectHub-fragment')+(mime.startsWith('video/mp4')?'.mp4':'.webm')
+   a.hidden=false
+   message((failed?'Запись прервалась. ':full?'Запись готова. ':'Записан фрагмент. ')+'Скачайте файл до закрытия страницы или следующего дубля.')
+  }
+  mic.getAudioTracks()[0].onended=stop
+  for(let n=3;n;n--){message('До начала записи — '+n);await new Promise(r=>setTimeout(r,1000))}
+  $('save').hidden=true
+  rec.start(1000)
+  await v.play()
+  $('record').disabled=false
+  message('Идёт запись голоса. Оставьте вкладку открытой. В ролик попадут только видео и звук микрофона.')
+ }catch(err){
+  if(rec?.state==='recording')stop()
+  else release()
+  message('Не удалось начать запись. Проверьте доступ к микрофону и откройте суфлёр в Chrome. Можно также озвучить MP4 в видеоредакторе.')
+ }
+}
+$('choose').onclick=()=>$('file').click()
+$('file').onchange=e=>{
+ const f=e.target.files[0];if(!f)return
+ pause();selected=false;$('record').disabled=true
+ if(localURL)URL.revokeObjectURL(localURL)
+ v.src=localURL=URL.createObjectURL(f);base=0
+}
+v.onloadedmetadata=()=>{
+ if(!hasVideo()){message('Нужен полный ролик ConnectHub-voiceover.mp4 длиной 6:37.');return}
+ if(localURL){
+  selected=true;$('record').disabled=false
+  message('Видео загружено. «Озвучить» запустит запись с начала после трёхсекундного отсчёта.')
+ }
+ sync()
+}
+v.onerror=()=>{if(busy)stop();message('Выберите ConnectHub-voiceover.mp4. Без видео доступна репетиция по таймеру.')}
+v.onended=()=>{stop();sync()}
+$('record').onclick=record
+$('play').onclick=play
+$('back').onclick=()=>seek(cues[Math.max(0,i-1)].start)
+$('next').onclick=()=>seek(cues[Math.min(cues.length-1,i+1)].start)
+$('progress').oninput=e=>seek(+e.target.value)
+$('reset').onclick=()=>{pause();seek(0)}
+$('print').onclick=()=>window.print()
+function size(n){document.documentElement.style.setProperty('--fs',Math.max(17,Math.min(60,parseFloat(getComputedStyle($('speak')).fontSize)+n))+'px')}
+$('more').onclick=()=>size(2);$('less').onclick=()=>size(-2)
+document.addEventListener('keydown',e=>{
+ if(busy||e.target.tagName==='INPUT')return
+ if(e.key==='ArrowRight')$('next').click()
+ else if(e.key==='ArrowLeft')$('back').click()
+ else if(e.code==='Space'){e.preventDefault();play()}
+})
+for(const d of cues){
+ const part=document.createElement('section')
+ part.innerHTML='<h2>'+fmt(d.start)+'–'+fmt(d.end)+'　'+d.title+'</h2><p>'+d.t+'</p>'
+ $('paper').appendChild(part)
+}
+sync();setInterval(sync,90)
+</script></html>
