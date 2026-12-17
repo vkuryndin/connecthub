@@ -304,7 +304,7 @@ RUN_INTEGRATION_TESTS=true ./gradlew clean build jacocoTestReport
 
 Команды выполняются в `frontend/` после установки зависимостей (`npm ci`). Для Playwright запустите backend с тестовой БД и Vite либо подготовьте отдельный Docker Compose-стенд.
 
-В [проверенной версии `9f7eab5`](https://github.com/vkuryndin/connecthub/actions/runs/49490135267) прошли 65 тестов Vitest и 39 основных сценариев Playwright в Chromium. Результаты следующих сборок доступны в [GitHub Actions](https://github.com/vkuryndin/connecthub/actions/workflows/ci.yml).
+При проверке проекта прошли 65 тестов Vitest и 39 основных сценариев Playwright в Chromium. Результаты сборок доступны в [GitHub Actions](https://github.com/vkuryndin/connecthub/actions/workflows/ci.yml).
 
 | Команда | Проверки |
 |---|---|
