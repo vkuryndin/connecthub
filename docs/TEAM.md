@@ -65,7 +65,7 @@ referral/
 1. Создайте ветку от свежего `origin/master` по [правилам разработки](../README.md#ветки-и-pull-request).
 2. Сверьте операцию с [OpenAPI](../src/main/resources/api/openapi.yaml). Если меняется общий интерфейс, схема БД или формат ответа, сначала согласуйте изменение с теми, кто использует эту часть кода.
 3. Подключите готовый обработчик и его описание в соответствующем модуле — [UserModule](../src/main/java/org/connecthub/user/config/UserModule.java), [ReferralModule](../src/main/java/org/connecthub/referral/config/ReferralModule.java) или [FriendshipModule](../src/main/java/org/connecthub/friendship/config/FriendshipModule.java).
-4. Добавьте тесты и пример в [requests.http](../requests.http). Проверьте успешный ответ, отказ и состояние данных после повтора. Перед PR запустите [полную сборку](../README.md#тесты-и-http-проверки-в-разных-окружениях).
+4. Добавьте тесты и пример в [requests.http](../requests.http). Проверьте успешный ответ, отказ и состояние данных после повтора. Перед PR запустите [полную сборку](../README.md#тестирование).
 
 <a id="acceptance"></a>
 
