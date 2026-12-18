@@ -8,7 +8,7 @@
 
 ConnectHub — учебный проект команды № 9 по кейсу № 1 «Сервис друзей и реферальных приглашений». Сервис помогает заказчику учитывать, кто привёл новых пользователей. Сами пользователи решают, с кем дружить. При регистрации по коду сервис запоминает пригласившего. Дружба возникает только после принятия заявки, а при её удалении приглашение сохраняется.
 
-**Материалы защиты** · [Видео с демонстрацией, 4:11](https://raw.githubusercontent.com/vkuryndin/connecthub/master/docs/ConnectHub.mp4) · [Презентация в PDF](docs/ConnectHub.pdf) · [PowerPoint](docs/ConnectHub.pptx) · [Итоговый отчёт](https://docs.google.com/document/d/1KTNSzLKKp-qrTtiHYdUd_6NqrGjqLzeIYNFrMN6OAJs/edit?tab=t.0) · [Копия отчёта в PDF](docs/report.pdf)
+**Материалы защиты** · [Видео с демонстрацией, 5:38](https://raw.githubusercontent.com/vkuryndin/connecthub/master/docs/ConnectHub.mp4) · [Презентация в PDF](docs/ConnectHub.pdf) · [PowerPoint](docs/ConnectHub.pptx) · [Итоговый отчёт в PDF](docs/report.pdf) · [Google Docs](https://docs.google.com/document/d/1KTNSzLKKp-qrTtiHYdUd_6NqrGjqLzeIYNFrMN6OAJs/edit?tab=t.0)
 
 [Запуск в Docker](#1-всё-локально-в-docker) · [Другие варианты запуска](#варианты-работы-с-проектом) · [Архитектура](#архитектура) · [Модель данных](docs/TEAM.md#database) · [API](#api) · [Тестирование](#тестирование) · [AWS](#развёртывание-на-aws) · [Правила разработки](#правила-разработки)
 
